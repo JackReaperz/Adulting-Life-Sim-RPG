@@ -1,0 +1,20 @@
+# dist/ is editable game source; .openai/ is required hosting configuration.
+# Both intentionally remain eligible for source control.
+
+# Migration reports, file-hash records, and verification screenshots.
+/outputs/
+
+# Installed dependencies, scratch work, and local Sites runtime state.
+node_modules/
+/work/
+/.sites-runtime/
+
+# Local environment values; keep a shareable example if one is added.
+.env
+.env.*
+!.env.example
+
+# Logs and operating-system metadata.
+*.log
+.DS_Store
+Thumbs.db
