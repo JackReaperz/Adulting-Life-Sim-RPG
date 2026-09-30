@@ -1,9 +1,9 @@
 # Adulting : LifeSim RPG
 
-## Development Roadmap and V0.3.5 Implementation Brief
+## Development Roadmap and V0.3 Implementation Briefs
 
-**Document status:** Design decision and implementation request only  
-**Current implemented version:** V0.3.4  
+**Document status:** V0.3.6 implemented and verified locally; V0.4 onward remains deferred design
+**Current implemented version:** V0.3.6 — Time, Recovery & Readability
 **Source of truth:** Private GitHub repository `Adulting-Life-Sim-RPG`  
 **Primary working copy:** `C:\GitHub\Adulting-Life-Sim-RPG`  
 **Deployment rule:** Do not modify or deploy the existing ChatGPT Site unless Jay explicitly requests deployment.
@@ -23,6 +23,10 @@ Every change must be identified as one of these stages. Never describe a design 
 | 5. Deployed | A specific GitHub version was intentionally published to the live Site. |
 
 At the time this document was created, everything described for V0.3.5 and later is at **Stage 1: Design decision**, except for the V0.3.5 Codex brief in Section 4, which is ready for Stage 2.
+
+**Current V0.3.5 status:** Stage 3 — implemented and tested locally. See `V035_IMPLEMENTATION.md` for behaviour, migration and verification. Commit/push and deployment remain separate, unperformed stages. Historical design findings below are retained.
+
+**Current V0.3.6 status:** Stage 3 — local implementation and verification. See `V036_IMPLEMENTATION.md`. This follow-up supersedes the V0.3.5 date pacing, caffeine reset and presentation rules below; historical Sections 3–4 are retained. No commit, push or deployment.
 
 ---
 
@@ -282,6 +286,23 @@ Stop after implementation and verification. Do not commit, push or deploy until 
 
 ---
 
+## 4A. V0.3.6 — Time, Recovery & Readability
+
+Follow-up to V0.3.5 playtesting, implemented locally on 30 September 2026:
+
+- Concise status/consequence cards in Active Effects, explanations behind Explain; no formulas, comparison symbols, career calculations or relationship tutorials in those cards.
+- Whole-number stats, XP and results; result deltas equal displayed after minus displayed before. Larger consistent icons with text and plain actual-cause locks.
+- Work results retain earned money and time, remove pay arithmetic. Existing V0.3.5 work formulas remain.
+- Ordinary online banking operates 24 hours; café drinks use shared caffeine rules across locations.
+- Caffeine usage resets on main sleep, never midnight or short rests. Main sleep recovery precedes a one-time provisional 20-Energy crash after overuse. Warn before exceeding two doses, retain the four-dose limit, persist sleep results across reload/Continue.
+- Agreed 3 AM boundary: allow current activity to finish, then force sleep until the next 7 AM. Exact boundary triggers; ordinary banking follows it. Recovery trips, hospital stays and burnout recovery already include rest. An activity finishing after 7 AM wakes at the following day's 7 AM.
+- New relationships require at least five dates over ten elapsed days, with a two-day date cooldown. Preserve existing partner status and recorded progression.
+- Fix Stress displayed as 100 with no visible recovery: align rounding and check all stat-changing paths, including events/stories/loaded saves.
+- Investigate fresh-campaign laptop/dental repetition, event weights/eligibility, laptop cost against starting income and early stat caps. Repetition is not proof of a deterministic bug. Report causes before broad decay/rebalance.
+- Preserve version-3 saves and pending consequences; add regression tests for migration, midnight, thresholds, receipts and recovery. Verify desktop/portrait UI and update docs.
+
+Defer repeated caffeine consequences, selective stat maintenance, debt pressure, broken-laptop state and introductory event pacing to V0.4; relationship benefits/costs/deeper progression to V0.5; specialised career/skill progression to V0.6. No commit, push or deployment requested.
+
 ## 5. Version roadmap: V0.4 to V1.0
 
 The roadmap is a scope contract, not a prison. A feature may move if it blocks the current version, but moving it must be an explicit design decision rather than a quiet expansion during coding.
@@ -292,6 +313,8 @@ The roadmap is a scope contract, not a prison. A feature may move if it blocks t
 
 **Planned systems:**
 
+- Repeated caffeine consequences and selective stat maintenance, informed by V0.3.6 diagnostics.
+- Broken-laptop state and introductory event pacing.
 - Clear low, normal and high tiers for each major stat.
 - Stress escalation: warning, burnout, forced recovery and medical emergencies at extreme levels.
 - Lasting but understandable health effects with recovery requirements.
@@ -311,6 +334,7 @@ The roadmap is a scope contract, not a prison. A feature may move if it blocks t
 
 **Planned systems:**
 
+- Relationship benefits, costs and deeper progression.
 - Relationship stages for friends, family and romantic partners.
 - Recurring role-based NPCs with varied dialogue and event chains.
 - Social availability, cooldowns, support and conflict.

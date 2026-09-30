@@ -2,7 +2,7 @@
 
 ## Project and baseline
 - Adulting Life Happens (in-game title: **Adulting : LifeSim RPG**) is a browser-based Malaysian pixel-art life RPG about balancing time, Energy, money, work, relationships, and protection. It has three preset characters (Aina, Hakim, Mei), eight locations, and three browser-local save slots.
-- The current **V0.3.4** game is the baseline. Preserve existing gameplay, balance, progression, and content unless the user explicitly requests a change.
+- The current local **V0.3.6 — Time, Recovery & Readability** game builds on V0.3.5 and the historical V0.3.4 baseline. Preserve existing gameplay, balance, progression, and content unless the user explicitly requests a change.
 - Read `README.md`, `GAME_SPEC.md`, `ART_GUIDE.md`, `VOICE_GUIDE.md`, and `BACKLOG.md`, plus relevant code and tests, before editing. Follow their existing gameplay, visual, and writing conventions. V0.4 and later backlog items are deferred, not implicit permission to implement them.
 
 ## Source and changes

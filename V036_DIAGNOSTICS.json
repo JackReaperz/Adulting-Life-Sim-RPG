@@ -1,0 +1,122 @@
+{
+  "seed": 1036,
+  "samples": 20000,
+  "eventCounts": {
+    "side": {
+      "quiet": 19283,
+      "laptop": 216,
+      "dental": 235,
+      "family": 135,
+      "rent": 131
+    },
+    "shift": {
+      "quiet": 18994,
+      "meeting": 314,
+      "rent": 144,
+      "bonus": 240,
+      "dental": 178,
+      "family": 130
+    },
+    "network": {
+      "quiet": 19467,
+      "dental": 249,
+      "rent": 157,
+      "family": 127
+    }
+  },
+  "caps": {
+    "aina": {
+      "energy": 1,
+      "happiness": 3,
+      "bonds": 10
+    },
+    "hakim": {
+      "energy": 1,
+      "happiness": 4,
+      "bonds": 12
+    },
+    "mei": {
+      "energy": 1,
+      "happiness": 4,
+      "bonds": 11
+    }
+  },
+  "courseCaps": {
+    "aina-normal": 3,
+    "aina-easy": 2,
+    "hakim-normal": 4,
+    "hakim-easy": 3,
+    "mei-normal": 4,
+    "mei-easy": 3
+  },
+  "laptopCost": {
+    "easy": [
+      {
+        "cost": 864,
+        "shiftPay": 181.25,
+        "shifts": 4.77
+      },
+      {
+        "cost": 864,
+        "shiftPay": 212.5,
+        "shifts": 4.07
+      },
+      {
+        "cost": 864,
+        "shiftPay": 187.5,
+        "shifts": 4.61
+      }
+    ],
+    "normal": [
+      {
+        "cost": 1200,
+        "shiftPay": 145,
+        "shifts": 8.28
+      },
+      {
+        "cost": 1200,
+        "shiftPay": 170,
+        "shifts": 7.06
+      },
+      {
+        "cost": 1200,
+        "shiftPay": 150,
+        "shifts": 8
+      }
+    ],
+    "hard": [
+      {
+        "cost": 1380,
+        "shiftPay": 130.5,
+        "shifts": 10.57
+      },
+      {
+        "cost": 1380,
+        "shiftPay": 153,
+        "shifts": 9.02
+      },
+      {
+        "cost": 1380,
+        "shiftPay": 135,
+        "shifts": 10.22
+      }
+    ],
+    "realistic": [
+      {
+        "cost": 1536,
+        "shiftPay": 118.9,
+        "shifts": 12.92
+      },
+      {
+        "cost": 1536,
+        "shiftPay": 139.4,
+        "shifts": 11.02
+      },
+      {
+        "cost": 1536,
+        "shiftPay": 123,
+        "shifts": 12.49
+      }
+    ]
+  }
+}

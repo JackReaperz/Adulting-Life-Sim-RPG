@@ -1,13 +1,14 @@
 {
   "name": "adulting-life-happens",
-  "version": "0.3.4",
+  "version": "0.3.6",
   "private": true,
-  "description": "Original Adulting Life Happens V0.3.4, migrated for local development.",
+  "description": "Adulting Life Happens V0.3.6: Time, Recovery & Readability.",
   "type": "module",
   "scripts": {
     "dev": "node scripts/serve.mjs",
     "start": "node scripts/serve.mjs",
     "test": "node tests/game-smoke.cjs",
+    "diagnostics": "node tests/game-diagnostics.cjs",
     "check": "node --check dist/game.js && node --check scripts/serve.mjs && node tests/game-smoke.cjs"
   },
   "engines": { "node": ">=18" }

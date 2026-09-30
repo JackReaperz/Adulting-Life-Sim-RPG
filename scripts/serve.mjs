@@ -28,4 +28,4 @@ const server = createServer(async (req, res) => {
   }
 });
 server.on('error', error => {console.error(`Local server failed: ${error.message}`);process.exitCode=1;});
-server.listen(port, '127.0.0.1', () => console.log(`Adulting V0.3.4 running at http://127.0.0.1:${port}/`));
+server.listen(port, '127.0.0.1', () => console.log(`Adulting V0.3.6 running at http://127.0.0.1:${port}/`));

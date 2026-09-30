@@ -47,7 +47,7 @@
 - Progressively warm optimised location art.
 - Hide mismatched character overlays until V0.4 scene anchors and poses exist.
 
-## V0.3.4 — Current
+## V0.3.4 — Complete
 
 - Persist post-activity events so refreshing cannot erase consequences.
 - Keep Critical Illness rare after common-event limits are reached.
@@ -58,14 +58,36 @@
 - Add goal-completion scenes, clearer claim states, emergency-funding feedback, and per-action bank MAX.
 - Preserve V0.3 save slots through migration and expand regression coverage.
 
+## V0.3.5 — Balance & Clarity (local implementation)
+
+- Shared daily limits, recruiter cooldown, and recovery diminishing returns.
+- Role-based café labels, rotating dialogue, and three-date relationship progression.
+- Fixed salary income, bounded freelance variance, hourly overtime and pay calculations.
+- Wallet income and recurring costs; two restrained nighttime Home activities.
+- Visible stat thresholds, career chances and compatible save defaults.
+- Verification and release status are reported separately from commit/push/deployment.
+
+## V0.3.6 — Time, Recovery & Readability (local implementation)
+
+- Short Active Effects with Explain; whole-number stats/XP/results and actual lock reasons.
+- Larger consistent icons with text; income/time results without pay arithmetic.
+- 24-hour online banking; shared Home/café caffeine allowance, reset by main sleep.
+- One provisional 20-Energy caffeine crash after recovery, warnings and persisted result receipts.
+- Finish current activity at the 3 AM boundary, then sleep until the next 7 AM.
+- New relationships: five dates over ten elapsed days, two-day cooldown; preserve existing partners.
+- Fix visible Stress-100 recovery after rounding/events; investigate event repetition, laptop costs and early stat caps without broad rebalance.
+- Save/midnight/consequence regressions and desktop/portrait verification; no commit/push/deployment.
+
 ## V0.4 — Deferred systems
 
+- Repeated caffeine consequences, selective stat maintenance and debt pressure.
+- Broken-laptop state and introductory random-event pacing.
 - Home and location progression.
-- Deeper NPC memory, friendships, and love interests.
+- Relationship benefits, costs and deeper progression belong to V0.5.
 - Convenience store, nightlife, bars, clubs, and experimental items.
 - Vehicles, property, possessions, and expanded inventory.
 - Additional subgoals and longer character arcs.
-- Named skill proficiencies and course certifications while retaining the simple general Skill stat.
+- Specialised careers, named skill proficiencies and certifications belong to V0.6.
 - Scene anchors and perspective-matched poses for beds, desks, counters, exercise zones, and social seating.
 - Custom pixel icon set replacing temporary emoji.
 
