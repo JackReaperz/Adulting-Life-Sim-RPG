@@ -3,90 +3,398 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
-  <meta name="theme-color" content="#101828">
-  <meta name="description" content="A pixel-art Malaysian life simulation RPG about time, energy, money, work and protection.">
+  <meta name="theme-color" content="#131720">
+  <meta name="description" content="A retro Kuala Lumpur life simulation RPG built around real tension, relief, career growth, and Malaysian Takaful.">
   <title>Adulting : LifeSim RPG</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%23101828'/%3E%3Cpath d='M11 48 30 12l23 36H41l-10 9-8-9Z' fill='%23eab75b' stroke='%23f5ead7' stroke-width='4'/%3E%3C/svg%3E">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%23131720'/%3E%3Cpath d='M11 48 30 12l23 36H41l-10 9-8-9Z' fill='%23c8943e' stroke='%23e6ebf2' stroke-width='4'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <div class="global-toast-stack" id="toastStack" aria-live="polite"></div>
+
+  <!-- Fast Commute Travel Wipe -->
+  <div class="commute-wipe" id="commuteWipe" aria-hidden="true">
+    <div class="commute-pill">
+      <span id="commuteRideIcon">🚆</span>
+      <b id="commuteText">LRT &amp; Walk → Workplace</b>
+    </div>
+  </div>
+
+  <!-- Night-to-Sunrise Sleep Transition Curtain -->
+  <div class="sleep-curtain" id="sleepCurtain" aria-hidden="true">
+    <div class="sleep-curtain-inner">
+      <div class="sleep-sky-orb"></div>
+      <img class="sleep-curtain-sprite" src="assets/character-sleep.webp" alt="">
+      <div class="sleep-zzz"><span>Z</span><span>z</span><span>z</span></div>
+      <strong id="sleepCurtainDay" class="num">Mon · Day 1</strong>
+      <p id="sleepCurtainLabel">Drifting off as KL quiets down...</p>
+    </div>
+  </div>
+
   <main id="game" class="game hidden" aria-label="Adulting : LifeSim RPG">
+    <!-- TENSION-FIRST PRIMARY HUD -->
     <header class="hud">
-      <section class="identity">
+      <button class="identity-btn" id="identityCareerTrigger" title="View Career, Skills &amp; Full Stats">
         <div class="char-crop portrait" id="hudPortrait"><img id="hudPortraitImage" src="assets/character-aina.webp" alt="Your character"></div>
-        <div class="identity-copy"><strong id="playerName">Aina</strong><span id="jobLabel">Junior Designer · Age 23</span><small id="chapterLabel">Chapter: Build some breathing room</small><div class="career-mini"><span><b id="careerLevelLabel">CAREER LV 1</b><em id="careerXpLabel">0/30 XP</em></span><div class="career-track"><i id="careerFill"></i></div></div></div>
+        <div class="identity-copy">
+          <strong id="playerName">Aina</strong>
+          <span id="jobLabel">Junior Designer · LV 1</span>
+          <small id="chapterLabel">Month 1 · 0/12 Skill Ranks</small>
+          <div class="career-mini">
+            <div class="career-track"><i id="careerFill"></i></div>
+            <em id="careerXpLabel" class="num">0/40 XP</em>
+          </div>
+        </div>
+      </button>
+
+      <!-- Loud Payday & Bills Countdown Clocks (Tension & Relief Anchor!) -->
+      <section class="deadline-strip" aria-label="Payday and Bills countdown">
+        <div class="deadline-clock payday-clock" id="paydayClockCard"></div>
+        <div class="deadline-clock bills-clock" id="billsClockCard"></div>
       </section>
-      <section class="statbar" id="statbar" aria-label="Character statistics"></section>
-      <div class="top-actions"><button class="pixel-btn home-btn" id="goHomeBtn"><i class="ui-icon" aria-hidden="true">🏠</i> Home</button><button class="pixel-btn icon" id="helpBtn" aria-label="How to play"><i class="ui-icon" aria-hidden="true">❔</i> Help</button><button class="pixel-btn icon" id="menuBtn" aria-label="Pause menu"><i class="ui-icon" aria-hidden="true">☰</i> Menu</button></div>
+
+      <!-- Primary Survival Vitals (Cash, Energy, Stress, Risk) -->
+      <section class="primary-vitals" id="primaryVitals" aria-label="Primary survival vitals"></section>
+
+      <div class="top-actions">
+        <button class="pixel-btn icon phone-btn" id="phoneBtn" title="Phone Messages">
+          💬 <span class="phone-badge hidden" id="phoneBadge">0</span>
+        </button>
+        <button class="pixel-btn" id="careerBtn">📊 Stats</button>
+        <button class="pixel-btn icon home-btn" id="goHomeBtn" title="Your Crib">🏠</button>
+        <button class="pixel-btn icon" id="soundBtn" aria-label="Toggle sound">🔊</button>
+        <button class="pixel-btn icon" id="helpBtn" aria-label="How to play">❔</button>
+        <button class="pixel-btn icon" id="menuBtn" aria-label="Pause menu">☰</button>
+      </div>
     </header>
 
     <section class="play-grid">
       <div class="map-card">
         <div class="map-frame" id="mapFrame" data-period="morning">
-          <div class="map-viewport" id="mapViewport" tabindex="0" aria-label="Town map. Swipe sideways on mobile to explore.">
+          <div class="map-viewport" id="mapViewport" tabindex="0" aria-label="Kuala Lumpur town map">
             <div class="map-world">
-              <img class="town-map" src="assets/pixel-town.webp" alt="Pixel-art town with home, workplace, college, gym, bank, insurance office, cafe, park and airport">
+              <img class="town-map" src="assets/pixel-town.webp" alt="Pixel-art Kuala Lumpur map">
               <div class="time-grade" aria-hidden="true"></div>
               <button class="mobile-map-pin home" data-location="home" aria-label="Your Crib"><span>1</span>🏠</button>
               <button class="mobile-map-pin office" data-location="office" aria-label="Workplace"><span>2</span>💼</button>
               <button class="mobile-map-pin college" data-location="college" aria-label="Asia Perfect College"><span>3</span>🎓</button>
               <button class="mobile-map-pin gym" data-location="gym" aria-label="UltraSoldier Gym"><span>4</span>🏋️</button>
               <button class="mobile-map-pin bank" data-location="bank" aria-label="Conservative Bankz"><span>5</span>🏦</button>
-              <button class="mobile-map-pin adviser" data-location="adviser" aria-label="GoodPartner Insurance"><span>6</span>🛡️</button>
-              <button class="mobile-map-pin cafe" data-location="cafe" aria-label="BlueRiver Cafe and Park"><span>7</span>☕</button>
-              <button class="mobile-map-pin airport" data-location="airport" aria-label="Light Wings Airport"><span>8</span>✈️</button>
+              <button class="mobile-map-pin adviser" data-location="adviser" aria-label="GoodPartner Takaful"><span>6</span>🛡️</button>
+              <button class="mobile-map-pin mall" data-location="mall" aria-label="Sentral Mall"><span>7</span>🛍️</button>
+              <button class="mobile-map-pin mamak" data-location="mamak" aria-label="Restoran Mamak"><span>8</span>🫓</button>
             </div>
           </div>
-          <div class="map-clock"><span id="periodLabel">MORNING</span><strong id="clockLabel">7:00 AM</strong><small id="dayLabel">DAY 1 / 90</small></div>
-          <div class="campaign-strip"><span id="modeLabel">Easy · 90 days</span><div class="year-track"><i id="yearFill"></i></div></div>
-          <div class="map-notice-stack" id="toastStack" aria-live="polite"></div>
-          <button class="hotspot home" data-location="home"><span>🏠</span><b>YOUR CRIB</b><small>HOME · Rental room</small></button>
-          <button class="hotspot office" data-location="office"><span>💼</span><b id="officeMapLabel">WORKPLACE</b><small>WORK · Career</small></button>
-          <button class="hotspot college" data-location="college"><span>🎓</span><b>ASIA PERFECT</b><small>COLLEGE · Courses</small></button>
-          <button class="hotspot gym" data-location="gym"><span>🏋️</span><b>ULTRASOLDIER</b><small>GYM · Health</small></button>
-          <button class="hotspot bank" data-location="bank"><span>🏦</span><b>CONSERVATIVE BANKZ</b><small>ONLINE · Open 24 hours</small></button>
-          <button class="hotspot adviser" data-location="adviser"><span>🛡️</span><b>GOODPARTNER</b><small>INSURANCE · Protection</small></button>
-          <button class="hotspot cafe" data-location="cafe"><span>☕</span><b>BLUERIVER</b><small>CAFÉ & PARK · Social</small></button>
-          <button class="hotspot airport" data-location="airport"><span>✈️</span><b>LIGHT WINGS</b><small>AIRPORT · Travel</small></button>
+
+          <div class="map-clock">
+            <span id="periodLabel">MORNING</span>
+            <strong id="clockLabel" class="num">7:00 AM</strong>
+            <small id="dayLabel" class="num">MON · DAY 1/90</small>
+          </div>
+          <div class="weather-pill" id="weatherPill">☀️ <b>Sunny KL</b></div>
+
+          <!-- 8 High-Contrast, Zero-Filler Locations -->
+          <button class="hotspot home" data-location="home"><span>🏠</span><b>YOUR CRIB</b><small>Sleep &amp; Freelance</small></button>
+          <button class="hotspot office" data-location="office"><span>💼</span><b id="officeMapLabel">WORKPLACE</b><small>Safe Payday</small></button>
+          <button class="hotspot college" data-location="college"><span>🎓</span><b>ASIA PERFECT</b><small>Skills &amp; Ranks</small></button>
+          <button class="hotspot gym" data-location="gym"><span>🏋️</span><b>ULTRASOLDIER</b><small>Fitness &amp; Risk</small></button>
+          <button class="hotspot bank" data-location="bank"><span>🏦</span><b>CONSERVATIVE BANKZ</b><small>Bank &amp; EPF 3</small></button>
+          <button class="hotspot adviser" data-location="adviser"><span>🛡️</span><b>GOODPARTNER</b><small>Takaful Shield</small></button>
+          <button class="hotspot mall" data-location="mall"><span>🛍️</span><b>SENTRAL MALL</b><small>Gear &amp; Myvi</small></button>
+          <button class="hotspot mamak" data-location="mamak"><span>🫓</span><b>RESTORAN MAMAK</b><small>Food &amp; Leads</small></button>
         </div>
       </div>
 
       <aside class="sidebar">
-        <section class="side-card profile-card"><div class="card-title"><h2>Wallet & Profile</h2><button class="link-btn" data-location="bank">BANK →</button></div><div class="cash-line"><span><i class="ui-icon" aria-hidden="true">💵</i> Cash</span><strong id="cashLabel">RM3,800</strong></div><div class="money-grid"><span><i class="ui-icon" aria-hidden="true">💰</i> Savings <b id="savingsLabel">RM1,200</b></span><span><i class="ui-icon" aria-hidden="true">📈</i> Invested <b id="investLabel">RM0</b></span><span><i class="ui-icon" aria-hidden="true">🧾</i> Debt <b id="debtLabel">RM7,000</b></span><span><i class="ui-icon" aria-hidden="true">⚖️</i> Net worth <b id="worthLabel">−RM2,000</b></span></div><div class="debt-cycle" id="debtCycleLabel">Next debt interest in 29 days</div><div class="income-details" id="incomeDetails" aria-label="Income and recurring costs"></div><div class="asset-row"><span>🏠 Rented room</span><span>🚌 Public transport</span><span>💻 Laptop</span></div></section>
-        <section class="side-card goal-card"><div class="card-title"><h2>Life Goal</h2><span id="goalPercent">0%</span></div><strong id="goalTitle">Build breathing room</strong><p id="goalStory">You want one emergency to stop feeling like the end credits.</p><div class="goal-track"><i id="goalFill"></i></div><small id="goalDetail">RM1,200 / RM10,000</small><div class="subgoal" id="subgoalBox"></div></section>
-        <section class="side-card effects-card"><div class="card-title"><h2>Active Effects</h2><button class="link-btn" id="effectsHelp">EXPLAIN</button></div><div class="effects" id="effectsList"></div></section>
-        <section class="side-card cover-card"><div class="card-title"><h2>Protection</h2><button class="link-btn" data-location="adviser">REVIEW →</button></div><div class="cover-row" id="coverRow"></div></section>
+        <section class="side-card profile-card">
+          <div class="card-title">
+            <h2>Accounts</h2>
+            <span class="dsr-pill num good" id="dsrBadge">DSR 12%</span>
+            <button class="link-btn" data-location="bank">BANK →</button>
+          </div>
+          <div class="money-grid">
+            <span>💰 Savings <b id="savingsLabel" class="num">RM 800</b></span>
+            <span>📈 Invested <b id="investLabel" class="num">RM 0</b></span>
+            <span>🧾 Debt <b id="debtLabel" class="num">RM 4,500</b></span>
+            <span>🏛️ EPF Akaun 3 <b id="epfLabel" class="num">RM 340</b></span>
+          </div>
+          <div class="worth-row"><span>⚖️ Net Worth</span><b id="worthLabel" class="num">-RM 2,600</b></div>
+          <div class="income-details" id="incomeDetails" aria-label="Income and recurring costs"></div>
+        </section>
+
+        <section class="side-card cover-card">
+          <div class="card-title">
+            <h2>Takaful Shield</h2>
+            <button class="link-btn" data-location="adviser">PLANS →</button>
+          </div>
+          <div class="risk-meter" id="riskMeterBox"></div>
+          <div class="cover-row" id="coverRow"></div>
+        </section>
+
+        <section class="side-card goal-card">
+          <div class="card-title">
+            <h2>3-Month Goal</h2>
+            <span id="goalPercent" class="num">0%</span>
+          </div>
+          <div class="goal-head-line">
+            <strong id="goalTitle">Build a RM5,000 Safety Buffer</strong>
+            <small id="goalDetail" class="num">RM 800 / RM 5,000</small>
+          </div>
+          <div class="goal-track"><i id="goalFill"></i></div>
+          <div class="subgoal" id="subgoalBox"></div>
+        </section>
+
+        <section class="side-card effects-card">
+          <div class="card-title">
+            <h2>Active Status</h2>
+            <button class="link-btn" id="effectsHelp">GUIDE</button>
+          </div>
+          <div class="effects" id="effectsList"></div>
+        </section>
       </aside>
     </section>
   </main>
 
   <section class="screen main-menu" id="mainMenu">
     <div class="menu-bg"></div>
-    <div class="menu-content"><div class="logo-badge">A!</div><p class="kicker">A PIXEL LIFE ABOUT WORK, MONEY AND QUESTIONABLE CAFFEINE</p><h1>ADULTING</h1><h2>LIFESIM RPG</h2><p class="subtitle">Build a life. Try not to let Tuesday win.</p><div class="menu-buttons"><button class="pixel-btn primary big" id="newGameBtn"><b>NEW GAME</b><small>Start fresh and see what happens</small></button><button class="pixel-btn big load-button" id="loadBtn"><b>LOAD LIFE</b><small id="loadSubmessage">No Saved Life on this device currently</small></button><button class="pixel-btn big" id="howBtn"><b>HOW TO PLAY</b><small>Quick guide before we start clicking things</small></button></div><small>V0.3.6 · Time, Recovery & Readability · Three local save slots</small></div>
+    <div class="menu-content">
+      <div class="logo-badge">A!</div>
+      <p class="kicker">A KUALA LUMPUR LIFE RPG · TENSION, HUSTLE &amp; PROTECTION</p>
+      <h1>ADULTING</h1>
+      <h2>LIFESIM RPG</h2>
+      <p class="subtitle">Beat every 15-day Bill Cycle, climb your career, and protect what you build in KL.</p>
+      <div class="menu-buttons">
+        <button class="pixel-btn primary big" id="newGameBtn"><b>NEW LIFE</b><small>Pick your character and start Monday morning</small></button>
+        <button class="pixel-btn big load-button" id="loadBtn"><b>LOAD LIFE</b><small id="loadSubmessage">No saved life yet</small></button>
+        <button class="pixel-btn big" id="howBtn"><b>HOW TO PLAY</b><small>15-day Bill Cycles, Freelance leads, and Takaful</small></button>
+      </div>
+      <small>V1.1 · Living Kuala Lumpur Edition · Three local save slots</small>
+    </div>
   </section>
 
-  <div class="overlay" id="loadOverlay" role="dialog" aria-modal="true" aria-labelledby="loadTitle"><section class="window"><header><div><span class="window-kicker">LOAD LIFE</span><h2 id="loadTitle">Whose problems are we resuming?</h2></div><button class="close-btn" data-close="loadOverlay">×</button></header><div class="window-body"><div class="save-list" id="saveSlotList"></div></div></section></div>
+  <!-- PERSONA-STYLE PHONE CHAT INBOX -->
+  <div class="overlay" id="phoneOverlay" role="dialog" aria-modal="true" aria-labelledby="phoneTitle">
+    <section class="window phone-window">
+      <header>
+        <div><span class="window-kicker">📱 MESSAGES · KL CHAT</span><h2 id="phoneTitle">Your Phone Inbox</h2><p>Farah, Mak, Hafiz, and Encik Razak react to your real choices.</p></div>
+        <button class="close-btn" data-close="phoneOverlay">×</button>
+      </header>
+      <div class="context-bar" id="phoneContextBar"></div>
+      <div class="window-body"><div class="phone-feed" id="phoneFeed"></div></div>
+    </section>
+  </div>
 
-  <div class="overlay" id="setupOverlay" role="dialog" aria-modal="true" aria-labelledby="setupTitle"><section class="window setup-window"><header><div><span class="window-kicker">NEW GAME</span><h2 id="setupTitle">Choose your person</h2><p>Every preset begins with a job, a problem and a reason to care.</p></div><button class="close-btn" data-close="setupOverlay">×</button></header><div class="window-body"><h3>1. Pick a character</h3><div class="character-grid" id="characterGrid"></div><h3>2. Pick a campaign</h3><div class="mode-grid" id="modeGrid"></div><h3>3. Pick a save slot</h3><div class="slot-picker" id="slotPicker"></div><div class="setup-footer"><label>Name<input id="nameInput" maxlength="18" value="Aina"></label><div class="selection-summary" id="selectionSummary"></div><button class="pixel-btn primary" id="beginBtn">START DAY 1</button></div></div></section></div>
+  <!-- INTERACTIVE 15-DAY PAYDAY & BILLS SETTLEMENT ENVELOPE -->
+  <div class="overlay" id="settlementOverlay" role="dialog" aria-modal="true" aria-labelledby="settlementTitle">
+    <section class="window settlement-window">
+      <header>
+        <div><span class="window-kicker">✉️ 15-DAY SETTLEMENT ENVELOPE</span><h2 id="settlementTitle">Payday &amp; Bills Due</h2><p id="settlementSubtitle">Review your income, stamp your bills, and protect your cash buffer.</p></div>
+      </header>
+      <div class="window-body" id="settlementBody"></div>
+    </section>
+  </div>
 
-  <div class="overlay" id="introOverlay" role="dialog" aria-modal="true" aria-labelledby="introTitle"><section class="window story-window"><header><div><span class="window-kicker">DAY 1 · YOUR LIFE SO FAR</span><h2 id="introTitle">Meet Hakim</h2></div></header><div class="story-layout"><div class="char-crop story-character" id="introCharacter"><img id="introCharacterImage" src="assets/character-hakim.webp" alt="Selected character"></div><div class="story-copy" id="introBody"></div></div><div class="story-footer"><small>Need the controls? The ? button stays in the top-right corner.</small><button class="pixel-btn primary" id="introContinue">LET'S START</button></div></section></div>
+  <div class="overlay" id="loadOverlay" role="dialog" aria-modal="true" aria-labelledby="loadTitle">
+    <section class="window">
+      <header><div><span class="window-kicker">LOAD LIFE</span><h2 id="loadTitle">Pick up where you left off</h2></div><button class="close-btn" data-close="loadOverlay">×</button></header>
+      <div class="window-body"><div class="save-list" id="saveSlotList"></div></div>
+    </section>
+  </div>
 
-  <div class="overlay" id="locationOverlay" role="dialog" aria-modal="true" aria-labelledby="locationTitle"><section class="window location-window"><header><div><span class="window-kicker" id="locationKicker">LOCATION</span><h2 id="locationTitle">Home</h2><p id="locationSubtitle"></p></div><button class="close-btn" data-close="locationOverlay">×</button></header><div class="scene-panel" id="locationScene"><img class="scene-art" id="locationSceneImage" src="assets/interior-home.webp" alt="Location interior"><div class="scene-shade"></div><div class="char-crop scene-character" id="sceneCharacter"><img id="sceneCharacterImage" src="assets/character-aina.webp" alt="Your character at this location"></div><span class="scene-label" id="sceneLabel">Your starter apartment</span></div><div class="window-body"><div class="location-status" id="locationStatus"></div><div class="action-list" id="actionList"></div></div></section></div>
+  <div class="overlay" id="setupOverlay" role="dialog" aria-modal="true" aria-labelledby="setupTitle">
+    <section class="window setup-window">
+      <header>
+        <div><span class="window-kicker">NEW LIFE</span><h2 id="setupTitle">Choose your character</h2><p>Grounded Malaysian salaries, real company medical caps, and a 90-day reflective debrief.</p></div>
+        <button class="close-btn" data-close="setupOverlay">×</button>
+      </header>
+      <div class="window-body">
+        <h3>1. Pick a character</h3>
+        <div class="character-grid" id="characterGrid"></div>
+        <h3>2. Pick a pace</h3>
+        <div class="mode-grid" id="modeGrid"></div>
+        <h3>3. Pick a save slot</h3>
+        <div class="slot-picker" id="slotPicker"></div>
+        <div class="setup-footer">
+          <label>Name<input id="nameInput" maxlength="18" value="Aina"></label>
+          <div class="selection-summary" id="selectionSummary"></div>
+          <button class="pixel-btn primary" id="beginBtn">START MONDAY, DAY 1</button>
+        </div>
+      </div>
+    </section>
+  </div>
 
-  <div class="overlay" id="activityOverlay" role="dialog" aria-modal="true" aria-labelledby="activityTitle"><section class="window activity-window"><div class="activity-scene" id="activityScene"><img class="scene-art" id="activitySceneImage" src="assets/interior-home.webp" alt="Activity location"><div class="activity-vignette"></div><div class="char-crop activity-character" id="activityCharacter"><img id="activityCharacterImage" src="assets/character-aina.webp" alt="Your character doing an activity"></div><span class="activity-burst" id="activityBurst">Zzz</span></div><div class="activity-result"><span class="window-kicker" id="activityKicker">ACTIVITY COMPLETE</span><h2 id="activityTitle">Sleep</h2><div class="result-chips" id="activityResultChips"></div><p id="activityResultText"></p><button class="pixel-btn primary" id="activityContinue">CONTINUE</button></div></section></div>
+  <div class="overlay" id="introOverlay" role="dialog" aria-modal="true" aria-labelledby="introTitle">
+    <section class="window story-window">
+      <header><div><span class="window-kicker">MONDAY · DAY 1 IN KUALA LUMPUR</span><h2 id="introTitle">Meet Aina</h2></div></header>
+      <div class="story-layout">
+        <div class="char-crop story-character" id="introCharacter"><img id="introCharacterImage" src="assets/character-aina.webp" alt="Selected character"></div>
+        <div class="story-copy" id="introBody"></div>
+      </div>
+      <div class="story-footer">
+        <small>Click 📊 Stats anytime for full Health/Happy/Skill/Bonds &amp; Promotion goals.</small>
+        <button class="pixel-btn primary" id="introContinue">BEGIN DAY 1</button>
+      </div>
+    </section>
+  </div>
 
-  <div class="overlay" id="bankOverlay" role="dialog" aria-modal="true" aria-labelledby="bankTitle"><section class="window wide-window"><header><div><span class="window-kicker">CONSERVATIVE BANKZ</span><h2 id="bankTitle">Your money, debt and other ongoing situations</h2></div><button class="close-btn" data-close="bankOverlay">×</button></header><div class="bank-hero"><img src="assets/interior-bank.webp" alt="Bank interior"><span>Don’t ask. Just check the interest date.</span></div><div class="window-body"><div class="debt-note" id="debtNote"></div><div class="bank-summary" id="bankSummary"></div><div class="bank-feedback" id="bankFeedback" aria-live="polite"></div><div class="bank-controls"><label>Amount (RM)<input id="bankAmount" type="number" min="1" step="50" value="500"></label><div class="quick-amounts"><button data-amount="100">100</button><button data-amount="500">500</button><button data-amount="1000">1,000</button><button data-amount="max">MAX</button></div></div><div class="bank-actions"><button data-bank="save">Deposit savings</button><button data-bank="withdraw">Withdraw savings</button><button data-bank="invest">Buy investment</button><button data-bank="sell">Sell investment</button><button data-bank="debt">Pay debt</button></div><div class="ledger-wrap"><h3>Transaction history</h3><div class="ledger" id="ledger"></div></div></div></section></div>
+  <div class="overlay" id="careerOverlay" role="dialog" aria-modal="true" aria-labelledby="careerTitle">
+    <section class="window wide-window">
+      <header>
+        <div><span class="window-kicker">CAREER, STATS &amp; GEAR</span><h2 id="careerTitle">Your Full Profile &amp; Promotion Roadmap</h2><p>Secondary vitals, exact Senior Role checklist, College Mastery gauges, and Sentral Mall gear.</p></div>
+        <button class="close-btn" data-close="careerOverlay">×</button>
+      </header>
+      <div class="context-bar" id="careerContextBar"></div>
+      <div class="window-body" id="careerBody"></div>
+    </section>
+  </div>
 
-  <div class="overlay" id="eventOverlay" role="dialog" aria-modal="true" aria-labelledby="eventTitle"><section class="window event-window"><header><div><span class="window-kicker" id="eventKicker">LIFE EVENT</span><h2 id="eventTitle">Something happened</h2></div></header><div class="window-body" id="eventBody"></div></section></div>
-  <div class="overlay" id="reportOverlay" role="dialog" aria-modal="true" aria-labelledby="reportTitle"><section class="window report-window"><header><div><span class="window-kicker">CAMPAIGN REPORT</span><h2 id="reportTitle">You remained legally alive.</h2></div></header><div class="window-body" id="reportBody"></div></section></div>
+  <div class="overlay" id="locationOverlay" role="dialog" aria-modal="true" aria-labelledby="locationTitle">
+    <section class="window location-window" id="locationWindow" data-accent="amber">
+      <header>
+        <div><span class="window-kicker" id="locationKicker">LOCATION</span><h2 id="locationTitle">Home</h2><p id="locationSubtitle"></p></div>
+        <button class="close-btn" data-close="locationOverlay">×</button>
+      </header>
+      <div class="context-bar" id="locationContextBar"></div>
+      <div class="scene-panel" id="locationScene">
+        <img class="scene-art" id="locationSceneImage" src="assets/interior-home.webp" alt="Location interior">
+        <div class="scene-shade"></div>
+        <span class="scene-label" id="sceneLabel">Your Crib</span>
+      </div>
+      <div class="window-body"><div class="action-list" id="actionList"></div></div>
+    </section>
+  </div>
 
-  <div class="overlay" id="effectsOverlay" role="dialog" aria-modal="true" aria-labelledby="effectsTitle"><section class="window"><header><div><span class="window-kicker">EXPLAIN</span><h2 id="effectsTitle">Recovery and restrictions</h2></div><button class="close-btn" data-close="effectsOverlay">×</button></header><div class="window-body"><div class="help-grid" id="effectsExplanation"></div></div></section></div>
+  <div class="overlay" id="activityOverlay" role="dialog" aria-modal="true" aria-labelledby="activityTitle">
+    <section class="window activity-window">
+      <div class="activity-scene" id="activityScene">
+        <img class="scene-art" id="activitySceneImage" src="assets/interior-home.webp" alt="Activity location">
+        <div class="activity-vignette"></div>
+        <div class="scene-sweep-bar"><i id="sceneSweepFill"></i></div>
+        <div class="activity-stamp hidden" id="activityStamp">RANK 1!</div>
+      </div>
+      <div class="activity-result">
+        <span class="window-kicker" id="activityKicker">MON · 9:00 AM</span>
+        <h2 id="activityTitle">Sleep</h2>
+        <div class="activity-gauge hidden" id="activityGaugeWrap"></div>
+        <div class="result-chips" id="activityResultChips"></div>
+        <p id="activityResultText"></p>
+        <button class="pixel-btn primary" id="activityContinue">CONTINUE</button>
+      </div>
+    </section>
+  </div>
 
-  <div class="overlay" id="helpOverlay" role="dialog" aria-modal="true" aria-labelledby="helpTitle"><section class="window"><header><div><span class="window-kicker">HOW TO PLAY</span><h2 id="helpTitle">Quick guide to what to do</h2><p>Welcome. You have a person, a clock and several organisations waiting to invoice both.</p></div><button class="close-btn" data-close="helpOverlay">×</button></header><div class="window-body help-copy"><div class="help-grid"><article><b>TIME</b><span>Time moves in this world. Manage it well or, well, you just lost it, brother. Some places close and the clock refuses to negotiate.</span></article><article><b>ENERGY</b><span>You need Energy to do things. Sleep, coffee, tea, supplements and caffeine can restore it. Too much stimulant use creates negative effects. I did warn you.</span></article><article><b>STATS</b><span>This is who you are in numbers. Health, Happiness, Skill and Bonds generally want to rise. Stress wants to fall. Energy wants a nap.</span></article><article><b>MONEY</b><span>It is money. Earn it, save it, invest it and repay what you owe. Manage it badly and you will also have a bad time here. Efficient.</span></article><article><b>PROTECTION</b><span>Medical Card and Critical Illness can become active after their waiting period. Life / TPD is a V0.4 preview and charges no premium yet.</span></article><article><b>GOAL</b><span>This is what your character wants. Finish it for progress, emotional payoff and the deeply luxurious experience of breathing easier.</span></article></div><p class="fine-print">All costs, probabilities and protection mechanics are fictional game estimates. This is a game, not a quotation or financial recommendation.</p></div></section></div>
+  <div class="overlay" id="bankOverlay" role="dialog" aria-modal="true" aria-labelledby="bankTitle">
+    <section class="window wide-window" data-accent="mint">
+      <header>
+        <div><span class="window-kicker">CONSERVATIVE BANKZ · ONLINE 24 HOURS</span><h2 id="bankTitle">Accounts, EPF Akaun 3 &amp; Debt</h2></div>
+        <button class="close-btn" data-close="bankOverlay">×</button>
+      </header>
+      <div class="context-bar" id="bankContextBar"></div>
+      <div class="window-body">
+        <div class="debt-note" id="debtNote"></div>
+        <div class="bank-summary" id="bankSummary"></div>
+        <div class="bank-extras" id="bankExtras"></div>
+        <div class="bank-feedback" id="bankFeedback" aria-live="polite"></div>
+        <div class="bank-controls">
+          <label>Amount (RM)<input id="bankAmount" class="num" type="number" min="1" step="50" value="300"></label>
+          <div class="quick-amounts">
+            <button data-amount="100" class="num">100</button>
+            <button data-amount="300" class="num">300</button>
+            <button data-amount="1000" class="num">1,000</button>
+            <button data-amount="max">MAX</button>
+          </div>
+        </div>
+        <div class="bank-actions">
+          <button data-bank="save">Deposit Savings</button>
+          <button data-bank="withdraw">Withdraw Savings</button>
+          <button data-bank="invest">Buy Investment</button>
+          <button data-bank="sell">Sell Investment</button>
+          <button data-bank="debt">Pay Debt</button>
+        </div>
+        <div class="ledger-wrap">
+          <h3>Recent Transactions</h3>
+          <div class="ledger" id="ledger"></div>
+        </div>
+      </div>
+    </section>
+  </div>
 
-  <div class="overlay" id="pauseOverlay" role="dialog" aria-modal="true" aria-labelledby="pauseTitle"><section class="window small-window"><header><div><span class="window-kicker">PAUSED</span><h2 id="pauseTitle">Time has stopped. Bills are annoyed.</h2></div><button class="close-btn" data-close="pauseOverlay">×</button></header><div class="window-body menu-stack"><button class="pixel-btn primary" data-close="pauseOverlay">RESUME</button><button class="pixel-btn" id="pauseHelpBtn">HOW TO PLAY</button><button class="pixel-btn danger" id="resetRequestBtn">RESET THIS SLOT</button><button class="pixel-btn" id="mainMenuBtn">MAIN MENU</button></div></section></div>
-  <div class="overlay" id="resetOverlay" role="dialog" aria-modal="true" aria-labelledby="resetTitle"><section class="window small-window"><header><div><span class="window-kicker">CONFIRM</span><h2 id="resetTitle">Delete this life?</h2></div></header><div class="window-body"><p>This save slot will be emptied. Even the bank will forget you, which may be the kindest service it offers.</p><div class="confirm-row"><button class="pixel-btn" data-close="resetOverlay">CANCEL</button><button class="pixel-btn danger" id="resetConfirmBtn">DELETE & RETURN</button></div></div></section></div>
+  <div class="overlay" id="takafulOverlay" role="dialog" aria-modal="true" aria-labelledby="takafulTitle">
+    <section class="window wide-window" data-accent="mint">
+      <header>
+        <div><span class="window-kicker">GOODPARTNER TAKAFUL · 0 ENERGY CONSULTATION</span><h2 id="takafulTitle">Personal Protection &amp; Tabarru' Pool</h2><p>Fill company medical caps, unlock BNM emergency waivers, and share Tabarru' surplus every 45 days.</p></div>
+        <button class="close-btn" data-close="takafulOverlay">×</button>
+      </header>
+      <div class="context-bar" id="takafulContextBar"></div>
+      <div class="window-body">
+        <div class="takaful-summary" id="takafulSummaryStrip"></div>
+        <div class="takaful-plan-list" id="takafulPlanList"></div>
+      </div>
+    </section>
+  </div>
 
-  <script src="game.js"></script>
+  <div class="overlay" id="eventOverlay" role="dialog" aria-modal="true" aria-labelledby="eventTitle">
+    <section class="window event-window">
+      <header><div><span class="window-kicker" id="eventKicker">LIFE EVENT</span><h2 id="eventTitle">Something happened</h2></div></header>
+      <div class="context-bar" id="eventContextBar"></div>
+      <div class="window-body" id="eventBody"></div>
+    </section>
+  </div>
+
+  <div class="overlay" id="reportOverlay" role="dialog" aria-modal="true" aria-labelledby="reportTitle">
+    <section class="window report-window">
+      <header><div><span class="window-kicker">90-DAY REFLECTIVE DEBRIEF</span><h2 id="reportTitle">KL Adulting Debrief</h2></div></header>
+      <div class="window-body" id="reportBody"></div>
+    </section>
+  </div>
+
+  <div class="overlay" id="effectsOverlay" role="dialog" aria-modal="true" aria-labelledby="effectsTitle">
+    <section class="window">
+      <header><div><span class="window-kicker">GAME GUIDE</span><h2 id="effectsTitle">How Living KL Works</h2></div><button class="close-btn" data-close="effectsOverlay">×</button></header>
+      <div class="window-body"><div class="help-grid" id="effectsExplanation"></div></div>
+    </section>
+  </div>
+
+  <div class="overlay" id="helpOverlay" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+    <section class="window">
+      <header><div><span class="window-kicker">HOW TO PLAY</span><h2 id="helpTitle">Surviving &amp; Thriving in Kuala Lumpur</h2><p>Six 15-day bill cycles to climb your career, manage risk, and protect what you build.</p></div><button class="close-btn" data-close="helpOverlay">×</button></header>
+      <div class="window-body help-copy">
+        <div class="help-grid">
+          <article><b>15-DAY BILL ENVELOPE</b><span>Watch the top Payday and Bills countdown clocks. Every 15 days, settle rent, Takaful, optional Mak allowance, and car loans in one interactive envelope.</span></article>
+          <article><b>SAFE JOB VS. FREELANCE</b><span>Workplace shifts build guaranteed payday and Career XP. Home Freelance gigs carry medium risk with big upside, boosted +30% by Mamak night leads!</span></article>
+          <article><b>BNM &amp; TAKAFUL SURPRISES</b><span>Reviewing Takaful costs 0 Energy. Under real BNM rules, emergency and accident admissions waive deductibles to RM0, plus Comprehensive unlocks Hospital Cash Allowance.</span></article>
+          <article><b>MYVI LOAN &amp; EPF AKAUN 3</b><span>Sentral Mall's RM0-down Myvi loan feels great today while squeezing your Debt Service Ratio. Keep EPF Akaun 3 untouched unless you hit a real crunch!</span></article>
+        </div>
+        <p class="fine-print">All costs, hospital benchmarks, and Takaful rules are educational game simulations based on Malaysian public guides, not personal financial advice.</p>
+      </div>
+    </section>
+  </div>
+
+  <div class="overlay" id="pauseOverlay" role="dialog" aria-modal="true" aria-labelledby="pauseTitle">
+    <section class="window small-window">
+      <header><div><span class="window-kicker">PAUSED</span><h2 id="pauseTitle">Take a breather</h2></div><button class="close-btn" data-close="pauseOverlay">×</button></header>
+      <div class="window-body menu-stack">
+        <button class="pixel-btn primary" data-close="pauseOverlay">RESUME</button>
+        <button class="pixel-btn" id="pauseHelpBtn">HOW TO PLAY</button>
+        <button class="pixel-btn danger" id="resetRequestBtn">RESET THIS SLOT</button>
+        <button class="pixel-btn" id="mainMenuBtn">MAIN MENU</button>
+      </div>
+    </section>
+  </div>
+
+  <div class="overlay" id="resetOverlay" role="dialog" aria-modal="true" aria-labelledby="resetTitle">
+    <section class="window small-window">
+      <header><div><span class="window-kicker">CONFIRM</span><h2 id="resetTitle">Reset this save slot?</h2></div></header>
+      <div class="window-body">
+        <p>This will clear the current save slot and return you to the main menu.</p>
+        <div class="confirm-row">
+          <button class="pixel-btn" data-close="resetOverlay">CANCEL</button>
+          <button class="pixel-btn danger" id="resetConfirmBtn">CLEAR SLOT</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
 </body>
 </html>
