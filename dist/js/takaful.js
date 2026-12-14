@@ -4,6 +4,7 @@
 // 7-Day Cancel Cooldown (fixes apply/cancel exploit!), and 4 Surprise Perks.
 
 import { CHARACTERS, WEATHER_POOL } from "./config.js";
+import { confidantRank } from "./confidants.js";
 
 export const TAKAFUL_PLANS = {
   medical: {
@@ -88,7 +89,16 @@ export function hasWellnessRebate(state) {
 export function tierPremiumForState(state, tier) {
   if (!tier) return 0;
   if (state.waiverActive) return 0;
-  return hasWellnessRebate(state) ? Math.round(tier.premium * 0.85) : tier.premium;
+  let price = tier.premium;
+  if (hasWellnessRebate(state)) price *= 0.85;
+  if (state.startingTrait === "risk_aware") price *= 0.9;
+  return Math.round(price);
+}
+
+export function waitingDaysForState(state, planId) {
+  const base = TAKAFUL_PLANS[planId]?.waitingDays || 7;
+  if (confidantRank(state, "thiru") >= 2 || state.startingTrait === "risk_aware") return Math.min(base, 4);
+  return base;
 }
 
 export function getActiveTier(state, planId) {
@@ -188,6 +198,10 @@ export function computeRiskProfile(state) {
   if (state.preExisting) {
     score += 12;
     reasons.push("Prior major diagnosis needs careful rest");
+  }
+
+  if (confidantRank(state, "thiru") >= 3) {
+    score -= 10;
   }
 
   score = Math.max(8, Math.min(95, score));
@@ -353,6 +367,7 @@ export function calculateSurplusSharing(state) {
   const hadClaim = !!state.takafulClaimThisCycle;
   const baseRate = hasWellnessRebate(state) ? 0.22 : 0.17;
   const rate = hadClaim ? 0.06 : baseRate;
-  const payout = Math.max(15, Math.round(recentContrib * rate));
+  const thiruBoost = confidantRank(state, "thiru") >= 5 ? 1.25 : 1;
+  const payout = Math.max(15, Math.round(recentContrib * rate * thiruBoost));
   return { payout, hadClaim, activeCount, recentContrib };
 }

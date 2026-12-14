@@ -60,6 +60,7 @@
         <button class="pixel-btn icon phone-btn" id="phoneBtn" title="Phone Messages">
           💬 <span class="phone-badge hidden" id="phoneBadge">0</span>
         </button>
+        <button class="pixel-btn icon" id="confidantsBtn" title="KL Confidants & Perks">🤝</button>
         <button class="pixel-btn" id="careerBtn">📊 Stats</button>
         <button class="pixel-btn icon home-btn" id="goHomeBtn" title="Your Crib">🏠</button>
         <button class="pixel-btn icon" id="soundBtn" aria-label="Toggle sound">🔊</button>
@@ -174,9 +175,10 @@
       <div class="menu-buttons">
         <button class="pixel-btn primary big" id="newGameBtn"><b>NEW LIFE</b><small>Pick your character and start Monday morning</small></button>
         <button class="pixel-btn big load-button" id="loadBtn"><b>LOAD LIFE</b><small id="loadSubmessage">No saved life yet</small></button>
-        <button class="pixel-btn big" id="howBtn"><b>HOW TO PLAY</b><small>15-day Bill Cycles, Freelance leads, and Takaful</small></button>
+        <button class="pixel-btn big" id="collectionBtn"><b>LIFE LESSONS &amp; ENDINGS</b><small id="collectionSubmessage">Collectibles, traits &amp; endings unlocked across runs</small></button>
+        <button class="pixel-btn big" id="howBtn"><b>HOW TO PLAY</b><small>15-day Bill Cycles, Confidants, and Takaful</small></button>
       </div>
-      <small>V2.0 (Drop A) · Living Kuala Lumpur Edition · Three local save slots</small>
+      <small>V2.0 (Living KL) · Five Confidants, Layered Home &amp; Meta Unlocks</small>
     </div>
   </section>
 
@@ -184,7 +186,7 @@
   <div class="overlay" id="phoneOverlay" role="dialog" aria-modal="true" aria-labelledby="phoneTitle">
     <section class="window phone-window">
       <header>
-        <div><span class="window-kicker">📱 MESSAGES · KL CHAT</span><h2 id="phoneTitle">Your Phone Inbox</h2><p>Farah, Mak, Hafiz, and Encik Razak react to your real choices.</p></div>
+        <div><span class="window-kicker">📱 MESSAGES · KL CHAT</span><h2 id="phoneTitle">Your Phone Inbox</h2><p>Pei Shan, Ibu Leha, Thiru, Abang Rigin, and Tessa react to your real choices.</p></div>
         <button class="close-btn" data-close="phoneOverlay">×</button>
       </header>
       <div class="context-bar" id="phoneContextBar"></div>
@@ -223,7 +225,9 @@
         <div class="character-grid" id="characterGrid"></div>
         <h3>2. Pick a pace</h3>
         <div class="mode-grid" id="modeGrid"></div>
-        <h3>3. Pick a save slot</h3>
+        <h3>3. Pick a starting trait</h3>
+        <div class="trait-grid" id="traitGrid"></div>
+        <h3>4. Pick a save slot</h3>
         <div class="slot-picker" id="slotPicker"></div>
         <div class="setup-footer">
           <label>Name<input id="nameInput" maxlength="18" value="Aina"></label>
@@ -268,6 +272,7 @@
       <div class="context-bar" id="locationContextBar"></div>
       <div class="scene-panel" id="locationScene">
         <img class="scene-art" id="locationSceneImage" src="assets/interior-home.webp" alt="Location interior">
+        <div class="scene-layers" id="sceneLayers" aria-hidden="true"></div>
         <div class="scene-shade"></div>
         <span class="scene-label" id="sceneLabel">Your Crib</span>
       </div>
@@ -356,6 +361,27 @@
     <section class="window report-window">
       <header><div><span class="window-kicker">90-DAY REFLECTIVE DEBRIEF</span><h2 id="reportTitle">KL Adulting Debrief</h2></div></header>
       <div class="window-body" id="reportBody"></div>
+    </section>
+  </div>
+
+  <div class="overlay" id="confidantsOverlay" role="dialog" aria-modal="true" aria-labelledby="confidantsTitle">
+    <section class="window wide-window">
+      <header>
+        <div><span class="window-kicker">🤝 KL CIRCLE · CONFIDANTS</span><h2 id="confidantsTitle">People Who Have Your Back</h2><p>Hang out and answer their phone asks to rank up (1 to 5), unlock stories, and gain real perks.</p></div>
+        <button class="close-btn" data-close="confidantsOverlay">×</button>
+      </header>
+      <div class="context-bar" id="confidantsContextBar"></div>
+      <div class="window-body" id="confidantsBody"></div>
+    </section>
+  </div>
+
+  <div class="overlay" id="collectionOverlay" role="dialog" aria-modal="true" aria-labelledby="collectionTitle">
+    <section class="window wide-window">
+      <header>
+        <div><span class="window-kicker">🏆 META COLLECTION</span><h2 id="collectionTitle">Life Lessons, Endings &amp; Traits</h2><p>Every run leaves permanent unlocks across all save slots.</p></div>
+        <button class="close-btn" data-close="collectionOverlay">×</button>
+      </header>
+      <div class="window-body" id="collectionBody"></div>
     </section>
   </div>
 

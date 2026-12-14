@@ -5,6 +5,8 @@
 // Pillar: BUILD, RISK, PROTECT.
 
 import { isCoverActive } from "./takaful.js";
+import { confidantRank } from "./confidants.js";
+import { ACTION_RULES } from "./config.js";
 
 const clamp = (n, a = 0, b = 100) => Math.max(a, Math.min(b, n));
 const rint = (a, b) => Math.floor(Math.random() * (b - a + 1)) + a;
@@ -80,11 +82,12 @@ export function getStatStates(state) {
 
 export function stateMods(state) {
   const ids = new Set(getStatStates(state).map(x => x.id));
+  const frazzleScale = confidantRank(state, "tessa") >= 4 ? 0.5 : 1;
   return {
-    freelance: (ids.has("frazzled") ? -0.12 : 0) + (ids.has("onaroll") ? 0.1 : 0) + (isCoverActive(state, "income") ? 0.06 : 0),
-    promo: ids.has("onaroll") ? 0.05 : ids.has("frazzled") ? -0.05 : 0,
-    shiftStress: ids.has("rundown") ? 1 : 0,
-    dailyStress: ids.has("protected") ? -1 : 0
+    freelance: (ids.has("frazzled") ? -0.12 * frazzleScale : 0) + (ids.has("onaroll") ? 0.1 : 0) + (isCoverActive(state, "income") ? 0.06 : 0),
+    promo: (ids.has("onaroll") ? 0.05 : ids.has("frazzled") ? -0.05 * frazzleScale : 0) + (confidantRank(state, "peishan") >= 3 ? 0.1 : 0),
+    shiftStress: (ids.has("rundown") ? 1 : 0) - (confidantRank(state, "peishan") >= 1 ? 2 : 0),
+    dailyStress: (ids.has("protected") ? -1 : 0) - (confidantRank(state, "ibuleha") >= 5 ? 2 : 0)
   };
 }
 
@@ -115,16 +118,16 @@ export function habitRiskMultiplier(state) {
 
 const FORESHADOW = {
   dengue: [
-    { from: "Farah", role: "Work Buddy", avatar: "💬", text: "You look flushed. Two people in my block just got dengue. Check yourself if the fever sticks, okay?" },
-    { from: "Mak", role: "Family", avatar: "❤️", text: "Your voice sounds weak. Drink water, rest, and see a doctor if the body aches don't go away." }
+    { from: "Pei Shan", role: "Senior Colleague", avatar: "🐈", text: "You look flushed. Two people in my Cheras block just got dengue. Check yourself if the fever sticks, okay?" },
+    { from: "Ibu Leha", role: "Family Anchor", avatar: "❤️", text: "Your voice sounds weak on the phone. Drink water, rest, and see a doctor if the body aches don't go away." }
   ],
   commute_accident: [
-    { from: "Mak", role: "Family", avatar: "❤️", text: "It's been raining all week. Ride slowly or take the LRT, please. Mak worries." },
-    { from: "Farah", role: "Work Buddy", avatar: "💬", text: "Saw a motorcyclist slide on the slip road this morning. Scary stuff. Be careful out there." }
+    { from: "Ibu Leha", role: "Family Anchor", avatar: "❤️", text: "It's been raining all week in Klang and KL. Ride slowly or take the LRT, please. Ibu worries." },
+    { from: "Abang Rigin", role: "24h Mamak Co-Owner", avatar: "🍜", text: "Saw a rider slide on the slip road outside my shop this morning. Scary stuff. Take care out there, dik." }
   ],
   appendicitis: [
-    { from: "Farah", role: "Work Buddy", avatar: "💬", text: "You keep holding your side. That dull ache has been there since Monday, hasn't it?" },
-    { from: "Mak", role: "Family", avatar: "❤️", text: "Don't ignore stomach pain, ya. Your uncle did and ended up in surgery." }
+    { from: "Pei Shan", role: "Senior Colleague", avatar: "🐈", text: "You keep holding your right side at your desk. That dull ache has been there since Monday, hasn't it?" },
+    { from: "Thiru", role: "Risk Planner", avatar: "🛡️", text: "Don't ignore sharp stomach pain, bro. I've seen too many 25-year-olds walk into ER too late." }
   ]
 };
 
@@ -235,117 +238,143 @@ export function takeAhLong(state) {
  * ------------------------------------------------------------------ */
 const INTENT_POOL = [
   {
-    id: "farah_lepak",
+    id: "peishan_lepak",
     action: "mamak_hangout",
-    from: "Farah",
-    role: "Work Buddy",
-    avatar: "💬",
+    location: "mamak",
+    locationLabel: "Restoran Mamak",
+    confidantId: "peishan",
+    from: "Pei Shan",
+    role: "Senior Colleague",
+    avatar: "🐈",
     days: 2,
-    ask: "Roti canai at the mamak tonight? Don't leave me hanging lah.",
-    short: "Lepak with Farah at the mamak",
+    ask: "Roti canai at Abang Rigin's tonight? Don't stay glued to your desk lah.",
+    short: "Lepak with Pei Shan at the mamak",
     reward: { bonds: 4, happiness: 3 },
     penalty: { bonds: -3 },
-    done: "Farah: That was fun. Same time next week?",
-    miss: "Farah: No worries, I ate alone. Next time, ya?"
+    done: "Pei Shan: That was good. Same time next week?",
+    miss: "Pei Shan: No worries, I ate with Teh O the cat instead. Next time, ya?"
   },
   {
-    id: "mak_call",
+    id: "ibuleha_call",
     action: "call",
-    from: "Mak",
-    role: "Family",
+    location: "home",
+    locationLabel: "Your Crib (6 PM+)",
+    confidantId: "ibuleha",
+    from: "Ibu Leha",
+    role: "Family Anchor",
     avatar: "❤️",
     days: 3,
-    ask: "Call Mak when you're free. Nothing urgent, just want to hear your voice.",
-    short: "Call Mak back",
+    ask: "Call Ibu when you're free. Nothing urgent, just want to hear your voice.",
+    short: "Call Ibu Leha back",
     reward: { bonds: 5, stress: -4 },
     penalty: { bonds: -4, happiness: -2 },
-    done: "Mak: Thank you for calling. Mak sleeps better now.",
-    miss: "Mak: It's okay, you must be busy. Eat properly, okay?"
+    done: "Ibu Leha: Thank you for calling. Ibu sleeps better now.",
+    miss: "Ibu Leha: It's okay, you must be busy. Eat properly, okay?"
   },
   {
     id: "client_rush",
     action: "side",
-    from: "A client",
-    role: "Freelance",
+    location: "home",
+    locationLabel: "Your Crib",
+    confidantId: "rigin",
+    from: "Abang Rigin's Regular",
+    role: "Freelance Lead",
     avatar: "💼",
     days: 2,
-    ask: "Hi, small project this week. Can you turn it around within two days?",
+    ask: "Abang Rigin gave me your number! Small project this week. Can you turn it around in two days?",
     short: "Finish a freelance gig",
     reward: { cash: 120 },
     penalty: { stress: 3 },
-    done: "Client: Thanks, sent a little extra for the fast turnaround.",
-    miss: "Client: Never mind, I found someone else this time."
+    done: "Client: Solid work! Sent a little extra for the fast turnaround.",
+    miss: "Client: Never mind, I found someone else this time.",
+    cond: st => Math.round(st.stats.stress) < 80
   },
   {
     id: "boss_shift",
     action: "shift",
-    from: "Encik Razak",
-    role: "Boss",
+    location: "office",
+    locationLabel: "Workplace (7 to 10 AM)",
+    confidantId: "peishan",
+    from: "Pei Shan",
+    role: "Senior Colleague",
     avatar: "💼",
     days: 2,
-    ask: "Need you in early this week. Big deadline. I'll remember who showed up.",
+    ask: "Big review this week. Show up early for your shift so management sees you carry the room.",
     short: "Show up for a work shift",
     reward: { career: 4, skill: 1 },
     penalty: { stress: 2 },
-    done: "Encik Razak: Noted. Good work this week.",
-    miss: "Encik Razak: Hmm. We'll talk about commitment at the next review.",
-    cond: st => !isWeekendDay(st)
+    done: "Pei Shan: Clean work today. Encik Razak definitely noticed.",
+    miss: "Pei Shan: Rough timing missing that one. Catch the next review.",
+    cond: st => !isWeekendDay(st) && !st.wentFreelance && (st.monthlySalary || 0) > 0
   },
   {
     id: "recruiter_kopi",
     action: "network",
-    from: "A recruiter",
-    role: "Industry",
-    avatar: "🤝",
+    location: "mamak",
+    locationLabel: "Restoran Mamak",
+    confidantId: "thiru",
+    from: "Thiru",
+    role: "Risk Planner",
+    avatar: "🛡️",
     days: 4,
-    ask: "Coffee this week? I have a few names you should meet.",
+    ask: "A friend from an agency is grabbing kopi at the mamak this week. Drop by and network!",
     short: "Kopi with the recruiter",
     reward: { career: 5, skill: 1 },
     penalty: {},
-    done: "Recruiter: Good chat. I'll send you two leads soon.",
-    miss: "Recruiter: Maybe next quarter then."
+    done: "Thiru: Good chat! Building income and protection go hand in hand.",
+    miss: "Thiru: Maybe next round then."
   },
   {
     id: "gym_buddy",
     action: "workout",
-    from: "Farah",
-    role: "Work Buddy",
-    avatar: "💬",
+    location: "gym",
+    locationLabel: "UltraSoldier Gym",
+    confidantId: "thiru",
+    from: "Thiru",
+    role: "Risk Planner",
+    avatar: "🛡️",
     days: 3,
-    ask: "Gym buddy needed! I keep skipping when I go alone. Come with me?",
-    short: "Hit the gym with Farah",
+    ask: "Hit the gym once this week! Keeping Health up is still the cheapest medical card in KL.",
+    short: "Do a strength session at the gym",
     reward: { health: 3, bonds: 2 },
     penalty: {},
-    done: "Farah: Okay that was brutal. Same time Thursday?",
-    miss: "Farah: Skipped again. See, this is why I need you."
+    done: "Thiru: Nice one. Your future self and your Risk Meter both thank you.",
+    miss: "Thiru: Skipped again ah? Don't wait till your back locks up.",
+    cond: st => Math.round(st.stats.health) > 25
   },
   {
-    id: "mamak_leads",
+    id: "rigin_leads",
     action: "mamak_leads",
-    from: "Uncle at the mamak",
-    role: "Regular",
+    location: "mamak",
+    locationLabel: "Restoran Mamak",
+    confidantId: "rigin",
+    from: "Abang Rigin",
+    role: "24h Mamak Co-Owner",
     avatar: "🍜",
     days: 3,
-    ask: "Eh, my nephew's looking for someone good. Drop by one night and I'll introduce you.",
-    short: "Chat with the night regulars",
+    ask: "Eh dik, my nephew's studio is looking for someone sharp. Drop by one night and I'll introduce you.",
+    short: "Chat with Abang Rigin's regulars",
     reward: { happiness: 2, career: 2 },
     penalty: {},
-    done: "Uncle: See? I told you he'd like you.",
-    miss: "Uncle: He found someone already. Next time, come earlier."
+    done: "Abang Rigin: See? I told you he'd like your work.",
+    miss: "Abang Rigin: He found someone already. Next time, come earlier lah."
   },
   {
-    id: "date_night",
+    id: "tessa_date",
     action: "date",
-    from: "Your date",
-    role: "Someone Special",
-    avatar: "❤️",
+    location: "mamak",
+    locationLabel: "Restoran Mamak",
+    confidantId: "tessa",
+    from: "Tessa",
+    role: "Drafter & Ceramicist",
+    avatar: "🏺",
     days: 3,
-    ask: "Free this week? I know a quiet place near the river.",
-    short: "Go on a date",
+    ask: "Free for coffee or pasar malam this week? I want to show you my new mug glazes.",
+    short: "Meet Tessa for a date",
     reward: { happiness: 5, bonds: 4 },
     penalty: { happiness: -2 },
-    done: "Message: Today was lovely. Thank you for coming.",
-    miss: "Message: Oh. Okay. Maybe another time.",
+    done: "Tessa: Today was lovely. Thanks for actually showing up on time.",
+    miss: "Tessa: Oh. Okay. Maybe another week then.",
     cond: st => st.stats.bonds >= 35
   }
 ];
@@ -353,6 +382,22 @@ const INTENT_POOL = [
 function isWeekendDay(st) {
   const idx = (Math.max(1, st.totalDays) - 1) % 7;
   return idx === 5 || idx === 6;
+}
+
+function actionCooldownLeft(st, actionId) {
+  const rule = ACTION_RULES[actionId];
+  const h = st.actionUsage?.[actionId];
+  if (!rule || !h) return 0;
+  const cd = actionId === "network" ? ((st.skillRanks?.communication || 0) >= 2 ? 4 : 7) : rule.cooldown || 0;
+  if (!cd) return 0;
+  return Math.max(0, cd - (st.totalDays - h.lastDay));
+}
+
+function isIntentFeasible(st, t) {
+  if (t.cond && !t.cond(st)) return false;
+  // Never roll a task whose action is on cooldown longer than (deadline - 1) days!
+  if (actionCooldownLeft(st, t.action) > Math.max(0, t.days - 1)) return false;
+  return true;
 }
 
 export function activeIntents(state) {
@@ -374,7 +419,7 @@ export function rollDailyIntents(state, hooks) {
   const added = [];
   const taken = new Set(live.map(x => x.templateId));
   for (let i = 0; i < want; i++) {
-    const options = INTENT_POOL.filter(t => !taken.has(t.id) && (!t.cond || t.cond(state)));
+    const options = INTENT_POOL.filter(t => !taken.has(t.id) && isIntentFeasible(state, t));
     if (!options.length) break;
     const t = pick(options);
     taken.add(t.id);
@@ -382,6 +427,8 @@ export function rollDailyIntents(state, hooks) {
       uid: `i${state.totalDays}_${t.id}`,
       templateId: t.id,
       action: t.action,
+      location: t.location || null,
+      locationLabel: t.locationLabel || "",
       short: t.short,
       from: t.from,
       deadline: state.totalDays + t.days,
@@ -408,6 +455,10 @@ export function completeIntentsFor(state, actionId, hooks) {
     it.resolvedDay = state.totalDays;
     d.intentStats.done++;
     applyEffects(t.reward, hooks);
+    if (t.confidantId && hooks.addConfidantXP) hooks.addConfidantXP(t.confidantId, 12);
+    if (t.confidantId === "rigin" && confidantRank(state, "rigin") >= 5) {
+      hooks.gainCash(200, "Abang Rigin VIP referral");
+    }
     hooks.pushMessage(t.from, t.role, t.avatar, t.done);
     done.push({ it, t });
   }
@@ -446,8 +497,12 @@ function applyEffects(fx, hooks) {
 
 export function intentForHud(it, state) {
   const left = it.deadline - state.totalDays;
+  const tpl = template(it.templateId);
   return {
     uid: it.uid,
+    action: it.action,
+    location: it.location || tpl?.location || null,
+    locationLabel: it.locationLabel || tpl?.locationLabel || "",
     text: it.short,
     from: it.from,
     left,

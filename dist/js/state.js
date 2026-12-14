@@ -1,6 +1,7 @@
 import { ACTION_RULES, CHARACTERS, MODES, SAVE_PREFIX, SKILL_TRACKS, UPGRADES, WEATHER_POOL, WEEKDAYS } from "./config.js";
 import { getMonthlyContribution, TAKAFUL_PLANS } from "./takaful.js";
 import { ECON, ensureDirector, freshDirector } from "./director.js";
+import { confidantRank, ensureConfidants, freshConfidants } from "./confidants.js";
 
 export const clamp = (n, min = 0, max = 100) => Math.max(min, Math.min(max, n));
 export const random = (min, max) => Math.random() * (max - min) + min;
@@ -117,7 +118,9 @@ export function currentRideBadge(state) {
 }
 
 export function currentMonthlyRent(state) {
-  return (hasUpgrade(state, "studio") ? ECON.studioRent : ECON.roomRent) + (state.rentExtra || 0);
+  let base = hasUpgrade(state, "studio") ? ECON.studioRent : ECON.roomRent;
+  if (hasUpgrade(state, "studio") && confidantRank(state, "tessa") >= 5) base -= 300;
+  return base + (state.rentExtra || 0);
 }
 
 /**
@@ -129,11 +132,13 @@ export function settlementBillBreakdown(state) {
   const halfCarLoan = hasUpgrade(state, "myvi") ? 290 : 0;
   const halfMak = state.makAllowanceOn ? 125 : 0;
   const halfDebtMin = state.debt > 0 ? Math.min(state.debt, Math.max(50, Math.round(state.debt * 0.025))) : 0;
-  const baseTotal = halfRent + halfTakaful + halfCarLoan + halfMak + halfDebtMin;
+  const mamakTab = Math.max(0, Math.round(state.mamakTab || 0));
+  const bridgeLoan = Math.max(0, Math.round(state.bridgeLoan || 0));
+  const baseTotal = halfRent + halfTakaful + halfCarLoan + halfMak + halfDebtMin + mamakTab + bridgeLoan;
   const arrears = state.director?.arrears || 0;
   const ahLongDue = state.director?.ahLong?.owed || 0;
   const total = baseTotal + arrears + ahLongDue;
-  return { halfRent, halfTakaful, halfCarLoan, halfMak, halfDebtMin, arrears, ahLongDue, baseTotal, total };
+  return { halfRent, halfTakaful, halfCarLoan, halfMak, halfDebtMin, mamakTab, bridgeLoan, arrears, ahLongDue, baseTotal, total };
 }
 
 export function unreadMessageCount(state) {
@@ -149,12 +154,25 @@ export function computeDSRPercent(state) {
   return Math.round((monthlyCommit / Math.max(1, monthlyIncome)) * 100);
 }
 
-export function createNewState(characterId, modeId, name, slot) {
+export function createNewState(characterId, modeId, name, slot, startingTrait = "none") {
   const c = CHARACTERS.find(x => x.id === characterId) || CHARACTERS[0];
+  const conf = freshConfidants();
+  if (startingTrait === "mamak_diplomat") {
+    conf.rigin.rank = 1;
+    conf.rigin.xp = 20;
+  }
+  const initStats = { ...c.stats };
+  if (startingTrait === "kampung_grit") initStats.health = clamp(initStats.health + 10, 0, 100);
+  const initSavings = c.savings + (startingTrait === "second_chance" ? 400 : 0);
+  const initUpgrades = { mattress: false, desk: false, laptop: false, motorbike: c.id === "badrul", myvi: false, studio: false };
   return {
     version: 12,
     slot,
+    startingTrait,
     director: freshDirector(c.id),
+    confidants: conf,
+    mamakTab: 0,
+    bridgeLoan: 0,
     name: name || c.name,
     characterId: c.id,
     modeId,
@@ -166,7 +184,7 @@ export function createNewState(characterId, modeId, name, slot) {
     at: "home",
     weather: "sunny",
     cash: c.cash,
-    savings: c.savings,
+    savings: initSavings,
     investments: 0,
     debt: c.debt,
     epfAkaun3: c.salaried ? 340 : 150,
@@ -179,13 +197,13 @@ export function createNewState(characterId, modeId, name, slot) {
     shiftsThisCycle: 0,
     inspiredCharges: 0,
     job: c.job,
-    stats: { ...c.stats },
+    stats: initStats,
     maxEnergy: 100,
     careerXP: 0,
     careerLevel: 1,
     skillRanks: { data: 0, creative: 0, communication: 0, finance: 0 },
     skillSessions: { data: 0, creative: 0, communication: 0, finance: 0 },
-    upgrades: { mattress: false, desk: false, laptop: false, motorbike: false, myvi: false, studio: false },
+    upgrades: initUpgrades,
     relationship: "Single",
     dateCount: 0,
     relationshipStartedDay: null,
@@ -216,11 +234,11 @@ export function createNewState(characterId, modeId, name, slot) {
     storySeen: {},
     messages: [
       {
-        id: "welcome_farah",
-        sender: "Farah",
-        role: "Work Buddy",
-        avatar: "💬",
-        text: `Morning ${name || c.name}! Monday again. If you survive this week, roti canai on Friday night?`,
+        id: "welcome_peishan",
+        sender: "Pei Shan",
+        role: "Senior Colleague",
+        avatar: "🐈",
+        text: `Morning ${name || c.name}! Monday again. If you survive this week, roti canai at Abang Rigin's on Friday night?`,
         day: 1,
         time: "7:00 AM",
         unread: true
@@ -246,7 +264,7 @@ export function createNewState(characterId, modeId, name, slot) {
       events: 0
     },
     createdWorth: c.cash + c.savings - c.debt,
-    lastNarrator: "Monday morning in KL. Your phone buzzes with a message from Farah.",
+    lastNarrator: "Monday morning in KL. Your phone buzzes with a message from Pei Shan.",
     updatedAt: Date.now()
   };
 }
@@ -264,6 +282,10 @@ export function relationshipStage(state) {
 
 export function normaliseState(state) {
   ensureDirector(state);
+  ensureConfidants(state);
+  if (!state.startingTrait) state.startingTrait = "none";
+  if (!Number.isFinite(state.mamakTab)) state.mamakTab = 0;
+  if (!Number.isFinite(state.bridgeLoan)) state.bridgeLoan = 0;
   if (!state.actionCounts) state.actionCounts = {};
   if (!state.storySeen) state.storySeen = {};
   if (!state.storyChoices) state.storyChoices = {};

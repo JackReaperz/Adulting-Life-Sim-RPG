@@ -34,14 +34,14 @@ export const SOCIAL_DIALOGUE = {
     "'Half the people who message me only start networking when they hate their boss. You're doing it smart.'"
   ],
   date: [
-    "You end up talking past closing time while rain taps the awning outside. Nobody checked a single work email.",
-    "Halfway through teh tarik and crispy roti tisu, the whole week's tension finally drops off your shoulders.",
-    "You walk slowly back past the glowing LRT pillars, trading awful landlord stories and laughing way too loud."
+    "You and Tessa end up talking past closing time while rain taps the awning outside. Nobody checked a single work email.",
+    "Halfway through teh tarik and crispy roti tisu, Tessa sketches a mug glaze on a napkin and the whole week's tension drops off your shoulders.",
+    "You walk slowly back past the glowing LRT pillars with Tessa, trading awful landlord stories and laughing way too loud."
   ],
   call: [
-    "Farah picks up on the second ring. 'Don't tell me, you're staring at your ceiling fan again.' Twenty minutes fly by.",
-    "Talking out loud makes a messy week feel half its size. You hang up smiling.",
-    "'Remember to eat actual vegetables once this week, okay?' Farah laughs before signing off."
+    "Ibu Leha picks up on the second ring. 'Don't tell me, you're staring at your ceiling fan again.' Twenty minutes fly by.",
+    "Talking out loud with Ibu Leha makes a messy week feel half its size. You hang up smiling.",
+    "'Remember to eat actual vegetables once this week, okay?' Ibu Leha laughs before signing off."
   ],
   movie: [
     "Phone face-down on the desk, fan on medium, lights dimmed. Two hours off duty with zero notifications.",
@@ -49,9 +49,9 @@ export const SOCIAL_DIALOGUE = {
     "A comfort rewatch and a quiet room. Small reset, big sanity boost."
   ],
   mamak_hangout: [
-    "Plastic chairs on the five-foot way, teh tarik foam settling, and a live match roaring from the projector behind you.",
-    "You and Farah split a plate of maggi goreng while the warm night breeze carries grilled roti smoke from the corner.",
-    "'Say what you want about KL traffic,' Farah grins, pointing at the 24-hour counter. 'Nowhere else feeds you crispy tosai at 11 PM for RM5.'"
+    "Plastic chairs on the five-foot way, teh tarik foam settling, and Abang Rigin waving from the grill while a match roars behind you.",
+    "You and Pei Shan split a plate of maggi goreng while the warm night breeze carries grilled roti smoke from the corner.",
+    "'Say what you want about KL traffic,' Pei Shan grins, nodding at Abang Rigin's counter. 'Nowhere else feeds you crispy tosai at 11 PM for RM5.'"
   ]
 };
 
@@ -344,6 +344,72 @@ export const CHARACTERS = [
     },
     chapter: "Turn freelance freedom into stability",
     intro: "Leaving full-time office life gave you your mornings back, along with irregular invoices and zero company benefits. Over the next three months, you want steady retainers, real protection, and proof that independence can feel safe."
+  },
+  {
+    id: "badrul",
+    name: "Badrul",
+    age: 25,
+    unlockable: true,
+    job: "Full-Time Delivery Rider",
+    nextJob: "Fleet Lead Rider",
+    leadJob: "Logistics Sub-Contractor",
+    workplace: "KL Central Dispatch Hub",
+    salaried: false,
+    monthlyNet: 0,
+    projectBasePay: 185,
+    employerMedicalCap: 0,
+    employerMedicalLabel: "No Employer Medical Cover (Gig Rider)",
+    defaultMakAllowance: true,
+    cash: 950,
+    savings: 600,
+    debt: 3200,
+    debtName: "Kapcai loan & phone plan",
+    debtRate: 1.1,
+    stats: { health: 80, energy: 86, stress: 28, happiness: 66, skill: 16, bonds: 48 },
+    advantage: "Street Smarts: Instant daily cash & high starting Energy",
+    challenge: "High KL Road Risk & Zero Employer Medical Cover",
+    trait: "rider",
+    goal: {
+      type: "savings",
+      target: 4500,
+      title: "Build a RM4,500 Rainy-Day Buffer",
+      story: "Keep enough cash and protection so one wet slip road never ends your KL run."
+    },
+    chapter: "Stay upright on KL's rain-slick roads",
+    intro: "You know every shortcut from Bangsar to Cheras and you cash out every evening. The downside is brutal: zero employer medical card, and monsoon rain turns every shift into a roll of the dice."
+  },
+  {
+    id: "shafinaz",
+    name: "Shafinaz",
+    age: 26,
+    unlockable: true,
+    job: "Contract Clinic Nurse",
+    nextJob: "Senior Ward Nurse",
+    leadJob: "Clinical Care Lead",
+    workplace: "Klinik Sentral Utama",
+    salaried: true,
+    monthlyNet: 3400,
+    employerMedicalCap: 9000,
+    employerMedicalLabel: "Clinic Staff Card (RM9,000 cap)",
+    defaultMakAllowance: true,
+    cash: 1500,
+    savings: 1400,
+    debt: 6000,
+    debtName: "Nursing college & family support",
+    debtRate: 0.9,
+    stats: { health: 72, energy: 76, stress: 36, happiness: 60, skill: 22, bonds: 44 },
+    advantage: "Strong Pay & Calm Hands: High starting salary & Skill",
+    challenge: "Heavy Shift Stress & Family Expectations",
+    trait: "driven",
+    goal: {
+      type: "debt",
+      target: 2500,
+      start: 6000,
+      title: "Cut Debt Down to RM2,500",
+      story: "Clear your study loan without burning out on double clinic shifts."
+    },
+    chapter: "Care for everyone else without forgetting yourself",
+    intro: "You spend all day patching up KL's exhausted workers, which means you know firsthand what hospital bills do to families. Now you have 90 days to cut your own debt without letting burnout catch you first."
   }
 ];
 
@@ -423,7 +489,7 @@ export const LOCATION_INFO = {
   mamak: {
     title: "Restoran Mamak",
     kicker: "24H FOOD, FRIENDS & NIGHT LEADS",
-    subtitle: "Cheap supper, Farah & recruiter catch-ups, dates, and freelance inspiration sparks.",
+    subtitle: "Abang Rigin's 24h corner stall: cheap supper, Pei Shan & recruiter catch-ups, dates with Tessa, and freelance leads.",
     open: [0, 24],
     scene: "interior-mamak.jpg",
     accent: "amber",
@@ -434,5 +500,7 @@ export const LOCATION_INFO = {
 export const CHARACTER_ASSETS = {
   aina: "assets/character-aina.webp",
   hakim: "assets/character-hakim.webp",
-  mei: "assets/character-mei.webp"
+  mei: "assets/character-mei.webp",
+  badrul: "assets/character-badrul.jpg",
+  shafinaz: "assets/character-shafinaz.jpg"
 };

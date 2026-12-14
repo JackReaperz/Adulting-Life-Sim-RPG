@@ -1,4 +1,6 @@
 import { fmt, hasUpgrade, maxSkillRank, skillRank } from "./state.js";
+import { confidantRank } from "./confidants.js";
+import { unlockLesson } from "./meta.js";
 import {
   buildCounterfactualNote,
   calculateMedicalClaim,
@@ -41,7 +43,8 @@ function medicalCrisisChoices(ctx, { rawBill, panelDays, publicDays, healthLoss,
   const { state, mode, spend, gainCash, adjust, advanceTime, fundingImpacts, addLedger, pushMessage } = ctx;
   const scaledBill = Math.round(rawBill * mode().severity);
   const hasComp = isCoverActive(state, "medical") && state.coverTier?.medical === "comprehensive";
-  const fastDays = hasComp ? Math.max(2, panelDays - 1) : panelDays;
+  const thiruFast = confidantRank(state, "thiru") >= 4 ? 1 : 0;
+  const fastDays = Math.max(1, (hasComp ? Math.max(2, panelDays - 1) : panelDays) - thiruFast);
   const claim = calculateMedicalClaim(state, scaledBill, fastDays, isEmergency);
 
   const choices = [];
@@ -74,6 +77,7 @@ function medicalCrisisChoices(ctx, { rawBill, panelDays, publicDays, healthLoss,
 
         // Surprise Benefit #1: BNM Emergency Deductible Waiver!
         if (claim.bnmWaiverApplied && claim.bnmWaiverSaved > 0) {
+          unlockLesson("bnm_waiver");
           state.totals.bnmWaiverSaved = (state.totals.bnmWaiverSaved || 0) + claim.bnmWaiverSaved;
           impacts.push(["Surprise: BNM Emergency Waiver", claim.bnmWaiverSaved, "good"]);
           stamp = "BNM WAIVED!";
@@ -127,13 +131,14 @@ function medicalCrisisChoices(ctx, { rawBill, panelDays, publicDays, healthLoss,
         }
 
         const incomePaid = applyIncomeShield(ctx, fastDays, impacts);
-        adjust({ health: -Math.round(healthLoss * 0.6), energy: -18, stress: 5, happiness: -2 });
+        if (incomePaid > 0) unlockLesson("income_courage");
+        adjust({ health: -Math.round(healthLoss * 0.6), energy: -18, stress: Math.max(0, 5 - (thiruFast ? 5 : 0)), happiness: -2 });
         advanceTime(fastDays * 24);
         impacts.push(["Recovery time", `${fastDays} days`, "bad"]);
 
         pushMessage?.(
-          "Hafiz",
-          "GoodPartner Takaful",
+          "Thiru",
+          "Risk Planner",
           "🛡️",
           `Guarantee Letter cleared! Glad you're resting okay. Don't look at work emails until the doctor signs you off.`
         );
@@ -153,7 +158,7 @@ function medicalCrisisChoices(ctx, { rawBill, panelDays, publicDays, healthLoss,
 
         return {
           stamp,
-          summary: "Hafiz cleared your Guarantee Letter before you even reached the ward. You spent three quiet days healing instead of calculating emergency loans.",
+          summary: "Thiru cleared your Guarantee Letter before you even reached the ward. You spent quiet days healing instead of calculating emergency loans.",
           impacts,
           surpriseBanner,
           counterfactual
@@ -173,8 +178,12 @@ function medicalCrisisChoices(ctx, { rawBill, panelDays, publicDays, healthLoss,
         : "Covered under your employer's basic card (note: company cover vanishes if you ever switch jobs or go freelance).",
       resolve: () => {
         const impacts = [["Company group card paid", claim.employerPaid, "good"]];
-        if (claim.pending) impacts.push(["Personal Medical Takaful", "Waiting period active", "bad"]);
+        if (claim.pending) {
+          unlockLesson("waiting_period");
+          impacts.push(["Personal Medical Takaful", "Waiting period active", "bad"]);
+        }
         if (claim.outOfPocket > 0) {
+          unlockLesson("company_cap");
           state.totals.uninsuredMedicalPaid = (state.totals.uninsuredMedicalPaid || 0) + claim.outOfPocket;
           const funding = spend(claim.outOfPocket, "Hospital bill above company cap");
           impacts.push(["Excess bill you paid", -claim.outOfPocket, "bad"], ...fundingImpacts(funding));
@@ -206,9 +215,9 @@ function medicalCrisisChoices(ctx, { rawBill, panelDays, publicDays, healthLoss,
 
         if (capHit) {
           pushMessage?.(
-            "Farah",
-            "Work Buddy",
-            "💬",
+            "Pei Shan",
+            "Senior Colleague",
+            "🐈",
             `Wait, the company card maxed out and left you with ${fmt(claim.outOfPocket)}?! Bro, that HR benefit slide lied to all of us.`
           );
         }
@@ -244,7 +253,10 @@ function medicalCrisisChoices(ctx, { rawBill, panelDays, publicDays, healthLoss,
     desc: "Affordable public care, though crowded queues cost extra workdays and leave you drained.",
     resolve: () => {
       const impacts = [];
-      if (claim.pending) impacts.push(["Personal Takaful", "Waiting period active", "bad"]);
+      if (claim.pending) {
+        unlockLesson("waiting_period");
+        impacts.push(["Personal Takaful", "Waiting period active", "bad"]);
+      }
       const funding = spend(publicFee, "Public hospital fee");
       impacts.push(["Hospital fee", -publicFee, "bad"], ...fundingImpacts(funding));
 
@@ -300,6 +312,7 @@ function medicalCrisisChoices(ctx, { rawBill, panelDays, publicDays, healthLoss,
       desc: "Fast private room, paid 100% from your cash, savings, or emergency debt.",
       resolve: () => {
         state.totals.uninsuredMedicalPaid = (state.totals.uninsuredMedicalPaid || 0) + scaledBill;
+        if (claim.pending) unlockLesson("waiting_period");
         const impacts = [["Medical Takaful", claim.pending ? "Waiting period active" : "No active cover", "bad"]];
         const funding = spend(scaledBill, "Private hospital bill");
         impacts.push(["You paid", -scaledBill, "bad"], ...fundingImpacts(funding));
@@ -360,20 +373,20 @@ export function buildStoryChapters(ctx) {
       {
         id: "aina_ch1",
         kicker: "CHAPTER 1 · GETTING GROUNDED",
-        title: "Mak's Phone Call & The Pitch",
+        title: "Ibu Leha's Phone Call & The Pitch",
         minDay: 9,
         maxDay: 22,
-        text: "Rain taps the studio glass at 6:15 PM. Encik Razak drops a rush pitch deck on your desk right as Mak calls: your uncle can get you a 'safe bank admin interview' next week.",
+        text: "Rain taps the studio glass at 6:15 PM. Encik Razak drops a rush pitch deck on your desk right as Ibu Leha calls: your uncle can get you a 'safe bank admin interview' next week.",
         choices: () => [
           {
             id: "bet_creative",
             label: "🎨 Stay Late & Own the Studio Pitch",
             meta: "+12 Career XP · +4 Skill · +6 Stress",
-            desc: "Tell Mak warmly you want to give design a real shot this quarter.",
+            desc: "Tell Ibu Leha warmly you want to give design a real shot this quarter.",
             resolve: () => {
               state.storyChoices.ch1 = "creative";
               adjust({ skill: 4, stress: 6, energy: -12, happiness: 4 }, 12, "work");
-              pushMessage?.("Mak", "Family", "❤️", "Okay lah Aina. Eat proper dinner tonight, don't survive on iced coffee and biscuits.");
+              pushMessage?.("Ibu Leha", "Family Anchor", "❤️", "Okay lah Aina. Eat proper dinner tonight, don't survive on iced coffee and biscuits.");
               return {
                 summary: "Next morning, Encik Razak pins your mockup straight onto the client presentation board.",
                 impacts: [["Career XP", 12, "good"], ["Skill", 4, "good"]]
@@ -382,13 +395,13 @@ export function buildStoryChapters(ctx) {
           },
           {
             id: "keep_safe",
-            label: "📞 Call Mak Back & Show Her Your Plan",
+            label: "📞 Call Ibu Leha Back & Show Her Your Plan",
             meta: "+8 Bonds · -4 Stress · +3 Happy",
             desc: "Leave on time, listen to her worries, and walk her through your actual budget.",
             resolve: () => {
               state.storyChoices.ch1 = "balanced";
               adjust({ bonds: 8, stress: -4, happiness: 3 });
-              pushMessage?.("Mak", "Family", "❤️", "Hearing your numbers actually made me sleep better. Show me in three months, okay?");
+              pushMessage?.("Ibu Leha", "Family Anchor", "❤️", "Hearing your numbers actually made me sleep better. Show me in three months, okay?");
               return {
                 summary: "Sharing the real rent and savings plan turned an anxious lecture into a real conversation.",
                 impacts: [["Bonds", 8, "good"], ["Stress", -4, "good"]]
@@ -400,24 +413,25 @@ export function buildStoryChapters(ctx) {
       {
         id: "aina_ch2",
         kicker: "CHAPTER 2 · REALITY CHECK",
-        title: "Visiting Farah at the Ward",
+        title: "Visiting Pei Shan at the Ward",
         minDay: 34,
         maxDay: 48,
-        text: "Farah from the next desk had sudden appendectomy surgery. The studio card hit its RM8,000 cap halfway through, leaving her with a RM12,700 balance. She forces a weak grin when you bring warm Milo.",
+        text: "Pei Shan from the next desk had sudden appendectomy surgery. The studio card hit its RM8,000 cap halfway through, leaving her with a RM12,700 balance. She forces a weak grin when you bring warm Milo.",
         choices: () => [
           {
-            id: "help_farah",
+            id: "help_peishan",
             label: "🤝 Chip In RM200 & Keep Her Company",
             meta: "-RM200 · +10 Bonds · +4 Happy",
-            desc: "Help soften her discharge bill and stay until her brother arrives.",
+            desc: "Help soften her discharge bill and stay until her sister arrives.",
             resolve: () => {
+              unlockLesson("company_cap");
               state.storyChoices.ch2 = "helped";
-              const funding = spend(200, "Helped Farah's ward bill");
+              const funding = spend(200, "Helped Pei Shan's ward bill");
               adjust({ bonds: 10, happiness: 4, stress: 2 });
-              pushMessage?.("Farah", "Work Buddy", "💬", "Seriously Aina, go talk to Hafiz at GoodPartner. Company cards sound great until surgery hits RM20k.");
+              pushMessage?.("Pei Shan", "Senior Colleague", "🐈", "Seriously Aina, go talk to Thiru at GoodPartner. Company cards sound great until surgery hits RM20k.");
               return {
                 summary: "Walking past the hospital billing desk into the humid KL evening, that RM12,700 gap lingers all the way home.",
-                impacts: [["Helped Farah", -200, "bad"], ...fundingImpacts(funding), ["Bonds", 10, "good"]]
+                impacts: [["Helped Pei Shan", -200, "bad"], ...fundingImpacts(funding), ["Bonds", 10, "good"]]
               };
             }
           },
@@ -427,8 +441,9 @@ export function buildStoryChapters(ctx) {
             meta: "-RM35 · +5 Bonds",
             desc: "Protect your tight settlement budget while still showing up for your friend.",
             resolve: () => {
+              unlockLesson("company_cap");
               state.storyChoices.ch2 = "present";
-              spend(35, "Snacks for Farah");
+              spend(35, "Snacks for Pei Shan");
               adjust({ bonds: 5, stress: 2 });
               return {
                 summary: "You sit by her bed for an hour while the IV monitor beeps softly. Reality hits close to home.",
@@ -459,7 +474,7 @@ export function buildStoryChapters(ctx) {
                 state.storyChoices.ch3 = "bold";
                 gainCash(pay, "Boutique launch campaign");
                 adjust({ happiness: 8, stress: skilled ? 3 : 8 }, skilled ? 15 : 10, "work");
-                pushMessage?.("Mak", "Family", "❤️", "Aina!! Ayah just showed the whole family group your billboard photo. So proud of you!");
+                pushMessage?.("Ibu Leha", "Family Anchor", "❤️", "Aina!! Ayah just showed the whole family group your billboard photo. So proud of you!");
                 return {
                   summary: "Launch night lights up Bukit Bintang. You snap a photo in the street glow and send it home.",
                   impacts: [["Campaign fee", pay, "good"], ["Career XP", skilled ? 15 : 10, "good"]]
@@ -468,9 +483,9 @@ export function buildStoryChapters(ctx) {
             },
             {
               id: "co_lead",
-              label: "🤝 Split the Brief with Farah (+RM500)",
+              label: "🤝 Split the Brief with Pei Shan (+RM500)",
               meta: "+RM500 · +8 Bonds · -4 Stress",
-              desc: "Share the workload and help Farah bounce back after her hospital bills.",
+              desc: "Share the workload and help Pei Shan bounce back after her hospital bills.",
               resolve: () => {
                 state.storyChoices.ch3 = "team";
                 gainCash(500, "Shared campaign brief");
@@ -530,10 +545,10 @@ export function buildStoryChapters(ctx) {
       {
         id: "hakim_ch2",
         kicker: "CHAPTER 2 · REALITY CHECK",
-        title: "Mak's Call from Klang",
+        title: "Ibu Leha's Call from Klang",
         minDay: 34,
         maxDay: 48,
-        text: "Mak calls while you wait for the train. The family car's gearbox gave out on the Federal Highway. Workshop quoted RM1,100. She apologises twice before finishing the sentence.",
+        text: "Ibu Leha calls while you wait for the train. The family car's gearbox gave out on the Federal Highway. Workshop quoted RM1,100. She apologises twice before finishing the sentence.",
         choices: () => {
           const list = [];
           if (isCoverActive(state, "income")) {
@@ -547,9 +562,9 @@ export function buildStoryChapters(ctx) {
                 state.storyChoices.ch2 = "protected";
                 const funding = spend(600, "Family car gearbox share");
                 adjust({ bonds: 10, stress: -5, happiness: 5 });
-                pushMessage?.("Mak", "Family", "❤️", "Thank you Hakim. Hearing you took proper protection for yourself means a lot to Mak.");
+                pushMessage?.("Ibu Leha", "Family Anchor", "❤️", "Thank you Hakim. Hearing you took proper protection for yourself means a lot to Ibu.");
                 return {
-                  summary: "Mak insists your younger brother splits the rest. You end the call calm for once.",
+                  summary: "Ibu Leha insists your younger brother splits the rest. You end the call calm for once.",
                   impacts: [["Car share", -600, "bad"], ...fundingImpacts(funding), ["Bonds", 10, "good"]]
                 };
               }
@@ -1124,8 +1139,8 @@ export function buildEvents(ctx) {
     {
       id: "friendfood",
       type: "good",
-      title: "Farah Drops Off Kuih",
-      text: "Farah swings past with warm curry puffs and kuih seri muka from the corner stall.",
+      title: "Ibu Leha Drops Off Kuih",
+      text: "Ibu Leha sends over warm curry puffs and kuih seri muka from Klang via your cousin.",
       weight: 4.5,
       actions: ["shift", "side", "relax"],
       cooldown: 16,
