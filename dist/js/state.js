@@ -1,5 +1,6 @@
 import { ACTION_RULES, CHARACTERS, MODES, SAVE_PREFIX, SKILL_TRACKS, UPGRADES, WEATHER_POOL, WEEKDAYS } from "./config.js";
 import { getMonthlyContribution, TAKAFUL_PLANS } from "./takaful.js";
+import { ECON, ensureDirector, freshDirector } from "./director.js";
 
 export const clamp = (n, min = 0, max = 100) => Math.max(min, Math.min(max, n));
 export const random = (min, max) => Math.random() * (max - min) + min;
@@ -88,7 +89,7 @@ export function slotKey(slot) {
 export function getSlot(slot) {
   try {
     const s = JSON.parse(localStorage.getItem(slotKey(slot)));
-    return s && s.version === 11 ? s : null;
+    return s && s.version === 12 ? s : null;
   } catch {
     return null;
   }
@@ -116,7 +117,7 @@ export function currentRideBadge(state) {
 }
 
 export function currentMonthlyRent(state) {
-  return (hasUpgrade(state, "studio") ? 1250 : 700) + (state.rentExtra || 0);
+  return (hasUpgrade(state, "studio") ? ECON.studioRent : ECON.roomRent) + (state.rentExtra || 0);
 }
 
 /**
@@ -127,8 +128,12 @@ export function settlementBillBreakdown(state) {
   const halfTakaful = Math.round(getMonthlyContribution(state) / 2);
   const halfCarLoan = hasUpgrade(state, "myvi") ? 290 : 0;
   const halfMak = state.makAllowanceOn ? 125 : 0;
-  const total = halfRent + halfTakaful + halfCarLoan + halfMak;
-  return { halfRent, halfTakaful, halfCarLoan, halfMak, total };
+  const halfDebtMin = state.debt > 0 ? Math.min(state.debt, Math.max(50, Math.round(state.debt * 0.025))) : 0;
+  const baseTotal = halfRent + halfTakaful + halfCarLoan + halfMak + halfDebtMin;
+  const arrears = state.director?.arrears || 0;
+  const ahLongDue = state.director?.ahLong?.owed || 0;
+  const total = baseTotal + arrears + ahLongDue;
+  return { halfRent, halfTakaful, halfCarLoan, halfMak, halfDebtMin, arrears, ahLongDue, baseTotal, total };
 }
 
 export function unreadMessageCount(state) {
@@ -147,8 +152,9 @@ export function computeDSRPercent(state) {
 export function createNewState(characterId, modeId, name, slot) {
   const c = CHARACTERS.find(x => x.id === characterId) || CHARACTERS[0];
   return {
-    version: 11,
+    version: 12,
     slot,
+    director: freshDirector(c.id),
     name: name || c.name,
     characterId: c.id,
     modeId,
@@ -257,6 +263,7 @@ export function relationshipStage(state) {
 }
 
 export function normaliseState(state) {
+  ensureDirector(state);
   if (!state.actionCounts) state.actionCounts = {};
   if (!state.storySeen) state.storySeen = {};
   if (!state.storyChoices) state.storyChoices = {};

@@ -18,23 +18,23 @@ export const TAKAFUL_PLANS = {
       basic: {
         id: "basic",
         name: "Basic Deductible",
-        premium: 75,
+        premium: 60,
         deductible: 1500,
         coverageRate: 0.85,
         copayCap: 2500,
         hospitalAllowancePerDay: 0,
-        tag: "RM75/MO · RM1,500 DEDUCTIBLE",
+        tag: "RM60/MO · RM1,500 DEDUCTIBLE",
         desc: "Save ~50% monthly. Standard admissions carry a RM1,500 deductible, paired smoothly with a savings buffer."
       },
       comprehensive: {
         id: "comprehensive",
         name: "Comprehensive Panel",
-        premium: 155,
+        premium: 125,
         deductible: 300,
         coverageRate: 0.95,
         copayCap: 1000,
         hospitalAllowancePerDay: 150,
-        tag: "RM155/MO · RM300 DEDUCTIBLE",
+        tag: "RM125/MO · RM300 DEDUCTIBLE",
         desc: "Low RM300 deductible, 95% hospital cover, fast panel admission, and built-in ward support perks."
       }
     }
@@ -126,6 +126,13 @@ export function getActivePlanCount(state) {
 }
 
 export function getEmployerMedicalInfo(state) {
+  if (state?.wentFreelance) {
+    return {
+      hasGroupCover: false,
+      cap: 0,
+      label: "No Employer Medical Cover (Independent)"
+    };
+  }
   const c = CHARACTERS.find(x => x.id === state.characterId) || CHARACTERS[0];
   return {
     hasGroupCover: (c.employerMedicalCap || 0) > 0,

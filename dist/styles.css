@@ -733,3 +733,94 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--amber); out
   .hotspot.mamak { top: calc(100% + 228px) !important; left: 50% !important; }
   .slot-picker, .mode-grid, .bank-summary, .takaful-summary, .report-grid { grid-template-columns: 1fr; }
 }
+
+
+/* === V2 DROP A: DAILY INTENTS, PAYDAY JUICE, FAIL LADDER, COURAGE NUDGES, STAT MOODS === */
+.intents-list { display: grid; gap: 5px; }
+.intent-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  padding: 5px 8px; border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.09);
+  font-size: 11.5px; line-height: 1.25;
+}
+.intent-item.urgent {
+  background: rgba(255, 107, 107, 0.14); border-color: rgba(255, 107, 107, 0.48);
+}
+.intent-item strong { display: block; font-size: 11.5px; color: var(--ink); }
+.intent-item small { display: block; font-size: 10.5px; color: var(--muted); }
+.intent-due {
+  flex: 0 0 auto; padding: 2px 6px; border-radius: 99px;
+  font-size: 10px; font-weight: 800; text-transform: uppercase;
+  background: rgba(245, 185, 66, 0.18); color: var(--amber);
+}
+.intent-item.urgent .intent-due { background: var(--coral); color: #11151d; }
+.intent-empty { font-size: 11.5px; color: var(--muted); padding: 4px 2px; }
+
+.phone-asks {
+  display: grid; gap: 6px; margin-bottom: 12px;
+  padding-bottom: 10px; border-bottom: 1px dashed rgba(255, 255, 255, 0.14);
+}
+.phone-asks:empty { display: none; margin: 0; padding: 0; border: 0; }
+.phone-asks-title { font-size: 10.5px; font-weight: 800; letter-spacing: 0.08em; color: var(--amber); text-transform: uppercase; }
+
+.courage-pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  margin-top: 4px; padding: 3px 7px; border-radius: 5px;
+  font-size: 10.5px; font-weight: 700; line-height: 1.25;
+}
+.courage-pill.safe { background: rgba(74, 222, 128, 0.14); color: var(--mint); border: 1px solid rgba(74, 222, 128, 0.35); }
+.courage-pill.warn { background: rgba(245, 185, 66, 0.14); color: var(--amber); border: 1px solid rgba(245, 185, 66, 0.35); }
+
+.ladder-banner {
+  padding: 9px 11px; border-radius: 8px; margin-bottom: 10px;
+  background: rgba(255, 107, 107, 0.14); border: 1px solid rgba(255, 107, 107, 0.5);
+  font-size: 12px; line-height: 1.35; color: var(--ink);
+}
+.ladder-banner strong { color: var(--coral); display: block; margin-bottom: 2px; }
+
+.settlement-window { position: relative; overflow: hidden; }
+.env-stamp-overlay {
+  position: absolute; inset: 0; z-index: 20;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(12, 16, 24, 0.58); pointer-events: none;
+  animation: envFadeIn 0.15s ease-out;
+}
+.paid-stamp-slam {
+  padding: 12px 28px; border: 5px solid var(--mint); border-radius: 10px;
+  color: var(--mint); font-size: 34px; font-weight: 900; letter-spacing: 0.14em;
+  background: rgba(16, 26, 22, 0.92);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.65), 0 0 24px rgba(74, 222, 128, 0.35);
+  transform: rotate(-8deg) scale(1);
+  animation: stampSlam 0.32s cubic-bezier(0.22, 1.35, 0.36, 1);
+}
+.coin-burst {
+  position: absolute; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none;
+}
+.coin-burst i {
+  position: absolute; font-style: normal; font-size: 20px;
+  animation: coinFly 0.68s ease-out forwards;
+}
+@keyframes stampSlam {
+  0% { transform: rotate(-16deg) scale(2.1); opacity: 0; }
+  70% { transform: rotate(-6deg) scale(0.94); opacity: 1; }
+  100% { transform: rotate(-8deg) scale(1); opacity: 1; }
+}
+@keyframes envFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes coinFly {
+  0% { transform: translate(0, 0) scale(0.7); opacity: 1; }
+  100% { transform: translate(var(--dx), var(--dy)) scale(1.15); opacity: 0; }
+}
+
+body[data-mood="frazzled"] .hud { box-shadow: inset 0 -2px 0 rgba(255, 107, 107, 0.6); }
+body[data-mood="onaroll"] .hud { box-shadow: inset 0 -2px 0 rgba(74, 222, 128, 0.65); }
+body[data-mood="rundown"] .hud { box-shadow: inset 0 -2px 0 rgba(245, 185, 66, 0.65); }
+
+.report-balik-banner {
+  padding: 12px 14px; border-radius: 10px; margin-bottom: 12px;
+  background: rgba(255, 107, 107, 0.14); border: 1px solid rgba(255, 107, 107, 0.45);
+  font-size: 13px; line-height: 1.45;
+}
+.report-balik-banner strong { display: block; color: var(--coral); margin-bottom: 4px; font-size: 14px; }

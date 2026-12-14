@@ -66,6 +66,13 @@ class SoundEngine {
         this._tone(190, 0, 0.09, "square", 0.055);
         this._tone(420, 0.06, 0.11, "triangle", 0.065);
         break;
+      case "payday":
+        this._tone(180, 0, 0.09, "square", 0.06);
+        this._tone(659, 0.08, 0.09, "triangle", 0.075);
+        this._tone(880, 0.16, 0.1, "sine", 0.08);
+        this._tone(1175, 0.25, 0.14, "sine", 0.085);
+        this._tone(1319, 0.36, 0.22, "sine", 0.08);
+        break;
       case "coin":
         this._tone(880, 0, 0.08, "sine", 0.065);
         this._tone(1175, 0.075, 0.14, "sine", 0.07);

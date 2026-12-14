@@ -403,7 +403,7 @@ export function buildStoryChapters(ctx) {
         title: "Visiting Farah at the Ward",
         minDay: 34,
         maxDay: 48,
-        text: "Farah from the next desk had sudden appendectomy surgery. The studio card hit its RM8,000 cap halfway through, leaving her with a RM10,500 balance. She forces a weak grin when you bring warm Milo.",
+        text: "Farah from the next desk had sudden appendectomy surgery. The studio card hit its RM8,000 cap halfway through, leaving her with a RM12,700 balance. She forces a weak grin when you bring warm Milo.",
         choices: () => [
           {
             id: "help_farah",
@@ -414,9 +414,9 @@ export function buildStoryChapters(ctx) {
               state.storyChoices.ch2 = "helped";
               const funding = spend(200, "Helped Farah's ward bill");
               adjust({ bonds: 10, happiness: 4, stress: 2 });
-              pushMessage?.("Farah", "Work Buddy", "💬", "Seriously Aina, go talk to Hafiz at GoodPartner. Company cards sound great until surgery hits RM18k.");
+              pushMessage?.("Farah", "Work Buddy", "💬", "Seriously Aina, go talk to Hafiz at GoodPartner. Company cards sound great until surgery hits RM20k.");
               return {
-                summary: "Walking past the hospital billing desk into the humid KL evening, that RM10,500 gap lingers all the way home.",
+                summary: "Walking past the hospital billing desk into the humid KL evening, that RM12,700 gap lingers all the way home.",
                 impacts: [["Helped Farah", -200, "bad"], ...fundingImpacts(funding), ["Bonds", 10, "good"]]
               };
             }
@@ -793,7 +793,7 @@ export function buildEvents(ctx) {
       cooldown: 55,
       max: 2,
       condition: () => state.day >= 11,
-      choices: () => medicalCrisisChoices(ctx, { rawBill: 2800, panelDays: 3, publicDays: 5, healthLoss: 10, isEmergency: false })
+      choices: () => medicalCrisisChoices(ctx, { rawBill: 6500, panelDays: 3, publicDays: 5, healthLoss: 10, isEmergency: false })
     },
     {
       id: "commute_accident",
@@ -817,7 +817,7 @@ export function buildEvents(ctx) {
       cooldown: 80,
       max: 1,
       condition: () => state.day >= 22,
-      choices: () => medicalCrisisChoices(ctx, { rawBill: 18500, panelDays: 3, publicDays: 6, healthLoss: 14, isEmergency: true })
+      choices: () => medicalCrisisChoices(ctx, { rawBill: 20700, panelDays: 3, publicDays: 6, healthLoss: 14, isEmergency: true })
     },
     {
       id: "slipped_disc",

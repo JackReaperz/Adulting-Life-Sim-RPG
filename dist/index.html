@@ -144,6 +144,14 @@
           <div class="subgoal" id="subgoalBox"></div>
         </section>
 
+        <section class="side-card intents-card">
+          <div class="card-title">
+            <h2>Today's Asks</h2>
+            <button class="link-btn" id="openPhoneFromAsks">PHONE →</button>
+          </div>
+          <div class="intents-list" id="intentsList"></div>
+        </section>
+
         <section class="side-card effects-card">
           <div class="card-title">
             <h2>Active Status</h2>
@@ -168,7 +176,7 @@
         <button class="pixel-btn big load-button" id="loadBtn"><b>LOAD LIFE</b><small id="loadSubmessage">No saved life yet</small></button>
         <button class="pixel-btn big" id="howBtn"><b>HOW TO PLAY</b><small>15-day Bill Cycles, Freelance leads, and Takaful</small></button>
       </div>
-      <small>V1.1 · Living Kuala Lumpur Edition · Three local save slots</small>
+      <small>V2.0 (Drop A) · Living Kuala Lumpur Edition · Three local save slots</small>
     </div>
   </section>
 
@@ -180,7 +188,10 @@
         <button class="close-btn" data-close="phoneOverlay">×</button>
       </header>
       <div class="context-bar" id="phoneContextBar"></div>
-      <div class="window-body"><div class="phone-feed" id="phoneFeed"></div></div>
+      <div class="window-body">
+        <div class="phone-asks" id="phoneAsks"></div>
+        <div class="phone-feed" id="phoneFeed"></div>
+      </div>
     </section>
   </div>
 

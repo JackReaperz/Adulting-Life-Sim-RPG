@@ -2,7 +2,7 @@
 // 8 High-Contrast Locations, Real KL Weather, Persona-Style Skill Ranks,
 // Sentral Mall Upgrades + RM0-Down Myvi Graduate Loan, Zero Em Dashes.
 
-export const SAVE_PREFIX = "adulting-life-v11-slot-";
+export const SAVE_PREFIX = "adulting-life-v12-slot-";
 
 export const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
@@ -242,9 +242,9 @@ export const UPGRADES = [
     category: "Housing",
     icon: "🏢",
     name: "Studio Apartment Deposit",
-    cost: 1800,
-    monthlyCost: 550, // extra RM550/mo above RM700 room
-    perk: "Daily -3 Stress & +4 Happy (Rent rises RM700 to RM1,250/mo)",
+    cost: 2400,
+    monthlyCost: 650, // extra RM650/mo above the RM850 room
+    perk: "Daily -3 Stress & +4 Happy (Rent rises RM850 to RM1,500/mo)",
     desc: "Your own quiet studio by the LRT. Peaceful evenings, bigger 15-day rent bill."
   }
 ];
@@ -323,7 +323,7 @@ export const CHARACTERS = [
     workplace: "Rent-A-Desk Coworking",
     salaried: false,
     monthlyNet: 0,
-    projectBasePay: 220,
+    projectBasePay: 195,
     employerMedicalCap: 0,
     employerMedicalLabel: "No Employer Medical Cover",
     defaultMakAllowance: false,
