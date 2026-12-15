@@ -3,8 +3,14 @@
 // LIAM/MTA Hospital Benchmarks, Employer Group Card Caps,
 // 7-Day Cancel Cooldown (fixes apply/cancel exploit!), and 4 Surprise Perks.
 
-import { CHARACTERS, WEATHER_POOL } from "./config.js";
+import { CHARACTERS, DEBUG_CONSTANTS, WEATHER_POOL } from "./config.js";
 import { confidantRank } from "./confidants.js";
+
+export const DAUS_RANK2_PERK = {
+  waitingDays: 4,
+  firstClaimWaiverMax: 300,
+  clinicCashback: 50
+};
 
 export const TAKAFUL_PLANS = {
   medical: {
@@ -47,15 +53,15 @@ export const TAKAFUL_PLANS = {
     shortLabel: "CRIT. ILLNESS",
     preExistingBlocked: true,
     waitingDays: 7,
-    summary: "RM100,000 tax-free cash payout on major diagnosis, plus protection continuity.",
+    summary: "RM40,000 tax-free cash payout on major diagnosis, plus Waiver of Contribution so cover stays free.",
     tiers: {
       standard: {
         id: "standard",
-        name: "RM100k Lump Sum",
+        name: "RM40k Recovery Lump Sum",
         premium: 90,
-        payout: 100000,
-        tag: "RM90/MO · RM100,000 PAYOUT",
-        desc: "Pays RM100,000 straight to your bank if major illness strikes so recovery never becomes bankruptcy."
+        payout: 40000,
+        tag: "RM90/MO · RM40,000 PAYOUT",
+        desc: "Pays RM40,000 straight to your bank if major illness strikes and waives all future Takaful premiums so recovery stays calm."
       }
     }
   },
@@ -66,7 +72,7 @@ export const TAKAFUL_PLANS = {
     shortLabel: "INCOME/HIBAH",
     preExistingBlocked: false,
     waitingDays: 7,
-    summary: "Pays daily recovery income while off work and secures family Hibah peace of mind.",
+    summary: "Pays daily recovery income while off work and secures family Hibah peace of mind (separate from hospital bills).",
     tiers: {
       standard: {
         id: "standard",
@@ -74,13 +80,27 @@ export const TAKAFUL_PLANS = {
         premium: 65,
         dailyBenefit: 150,
         tag: "RM65/MO · RM150/DAY + HIBAH",
-        desc: "Replaces RM150/day whenever injury or illness keeps you off work, and steadies family financial shocks."
+        desc: "Replaces RM150/day whenever injury or illness keeps you off work, and protects family finances. Does not cover hospital bills directly."
       }
     }
   }
 };
 
-export const SURPLUS_CYCLE_DAYS = 45;
+export const SURPLUS_CYCLE_DAYS = 30;
+
+export function getSurplusCycleDays() {
+  return Math.max(15, Math.round(DEBUG_CONSTANTS.surplusCycleDays || SURPLUS_CYCLE_DAYS));
+}
+
+export function recordPlanBoughtDay(state, planId, day = state?.totalDays || 1) {
+  if (!state) return;
+  if (!state.coverBoughtDay) state.coverBoughtDay = { medical: null, ci: null, income: null };
+  state.coverBoughtDay[planId] = day;
+}
+
+export function getPlanBoughtDay(state, planId) {
+  return state?.coverBoughtDay?.[planId] ?? null;
+}
 
 export function hasWellnessRebate(state) {
   return (state.skillRanks?.finance || 0) >= 3;
@@ -91,13 +111,14 @@ export function tierPremiumForState(state, tier) {
   if (state.waiverActive) return 0;
   let price = tier.premium;
   if (hasWellnessRebate(state)) price *= 0.85;
-  if (state.startingTrait === "risk_aware") price *= 0.9;
+  if (state.startingTrait === "risk_aware") price *= 0.85;
   return Math.round(price);
 }
 
 export function waitingDaysForState(state, planId) {
   const base = TAKAFUL_PLANS[planId]?.waitingDays || 7;
-  if (confidantRank(state, "thiru") >= 2 || state.startingTrait === "risk_aware") return Math.min(base, 4);
+  if (state.startingTrait === "risk_aware") return Math.min(base, 3);
+  if (confidantRank(state, "thiru") >= 2) return Math.min(base, DAUS_RANK2_PERK.waitingDays);
   return base;
 }
 
@@ -204,6 +225,10 @@ export function computeRiskProfile(state) {
     score -= 10;
   }
 
+  if (state.startingTrait === "risk_aware") {
+    score -= 8;
+  }
+
   score = Math.max(8, Math.min(95, score));
 
   let level = "low";
@@ -228,9 +253,11 @@ export function computeRiskProfile(state) {
 
 /**
  * Real BNM-compliant Medical Takaful Claim Calculator!
+ * - Only Medical Takaful (never Income Shield / Safety Hibah) covers hospital bills.
  * - If isEmergency === true (accident or emergency surgery), BNM regulations WAIVE
  *   deductibles & co-payments to RM0!
  * - Comprehensive Medical triggers Surprise Benefit: RM150/day Hospital Cash Allowance!
+ * - Daus Rank 2 waives up to RM300 on your first non-emergency Medical deductible!
  */
 export function calculateMedicalClaim(state, rawBill, recoveryDays = 0, isEmergency = false) {
   const emp = getEmployerMedicalInfo(state);
@@ -243,6 +270,8 @@ export function calculateMedicalClaim(state, rawBill, recoveryDays = 0, isEmerge
     let takafulPaid = rawBill;
     let bnmWaiverApplied = false;
     let bnmWaiverSaved = 0;
+    let dausWaiverApplied = false;
+    let dausWaiverSaved = 0;
 
     if (isEmergency) {
       // Real BNM MHIT Rule: Emergency / Accident treatment is EXEMPT from deductible & co-payment!
@@ -258,6 +287,11 @@ export function calculateMedicalClaim(state, rawBill, recoveryDays = 0, isEmerge
       const coveredAmt = Math.round(eligible * tier.coverageRate);
       const uncappedOop = Math.max(0, Math.round(rawBill - coveredAmt));
       outOfPocket = Math.min(tier.copayCap || 2500, uncappedOop);
+      if (confidantRank(state, "thiru") >= 2 && !state.dausFirstClaimWaiverUsed && outOfPocket > 0) {
+        dausWaiverSaved = Math.min(outOfPocket, DAUS_RANK2_PERK.firstClaimWaiverMax);
+        outOfPocket = Math.max(0, outOfPocket - dausWaiverSaved);
+        dausWaiverApplied = dausWaiverSaved > 0;
+      }
       takafulPaid = Math.max(0, Math.round(rawBill - outOfPocket));
     }
 
@@ -274,7 +308,10 @@ export function calculateMedicalClaim(state, rawBill, recoveryDays = 0, isEmerge
       deductible: isEmergency ? 0 : tier.deductible,
       bnmWaiverApplied,
       bnmWaiverSaved,
-      hospitalAllowance
+      dausWaiverApplied,
+      dausWaiverSaved,
+      hospitalAllowance,
+      boughtDay: getPlanBoughtDay(state, "medical")
     };
   }
 
@@ -293,7 +330,10 @@ export function calculateMedicalClaim(state, rawBill, recoveryDays = 0, isEmerge
       deductible: 0,
       bnmWaiverApplied: false,
       bnmWaiverSaved: 0,
-      hospitalAllowance: 0
+      dausWaiverApplied: false,
+      dausWaiverSaved: 0,
+      hospitalAllowance: 0,
+      boughtDay: null
     };
   }
 
@@ -309,7 +349,10 @@ export function calculateMedicalClaim(state, rawBill, recoveryDays = 0, isEmerge
     deductible: 0,
     bnmWaiverApplied: false,
     bnmWaiverSaved: 0,
-    hospitalAllowance: 0
+    dausWaiverApplied: false,
+    dausWaiverSaved: 0,
+    hospitalAllowance: 0,
+    boughtDay: null
   };
 }
 
@@ -362,12 +405,34 @@ export function buildCounterfactualNote({
 export function calculateSurplusSharing(state) {
   const activeCount = getActivePlanCount(state);
   if (activeCount === 0) return null;
-  const recentContrib = state.takafulCycleContrib || 0;
-  if (recentContrib < 30) return null;
+  const monthlyBase = Object.keys(TAKAFUL_PLANS).reduce((sum, id) => {
+    if (!isCoverActive(state, id)) return sum;
+    const tier = getActiveTier(state, id);
+    return sum + (tier?.premium || 0);
+  }, 0);
+  const recentContrib = Math.max(state.takafulCycleContrib || 0, Math.round(monthlyBase * 0.75));
+  if (recentContrib < 20) return null;
   const hadClaim = !!state.takafulClaimThisCycle;
-  const baseRate = hasWellnessRebate(state) ? 0.22 : 0.17;
-  const rate = hadClaim ? 0.06 : baseRate;
-  const thiruBoost = confidantRank(state, "thiru") >= 5 ? 1.25 : 1;
-  const payout = Math.max(15, Math.round(recentContrib * rate * thiruBoost));
-  return { payout, hadClaim, activeCount, recentContrib };
+  const finRank = state.skillRanks?.finance || 0;
+  const baseRate = finRank >= 3 ? 0.26 : finRank >= 2 ? 0.21 : 0.17;
+  const rate = hadClaim ? 0.07 : baseRate;
+  const dausBoosted = confidantRank(state, "thiru") >= 5;
+  const dausMult = dausBoosted ? 1.25 : 1;
+  const payout = Math.max(18, Math.round(recentContrib * rate * dausMult));
+  const boostNotes = [];
+  if (finRank >= 2) boostNotes.push(`Personal Finance R${finRank} boost`);
+  if (dausBoosted) boostNotes.push("Daus R5 Tabarru' Insider +25%");
+  const bonusNote = boostNotes.length ? ` (${boostNotes.join(" + ")})` : "";
+  const message = hadClaim
+    ? `Day ${state.day} Tabarru' Surplus receipt: Even with a claim this month, the shared pool closed healthy. RM${payout} cashback just landed in your Cash${bonusNote}.`
+    : `Day ${state.day} Tabarru' Surplus receipt: Zero claims this cycle and a healthy shared pool! RM${payout} surplus cashback just landed in your Cash${bonusNote}.`;
+  return {
+    payout,
+    hadClaim,
+    activeCount,
+    recentContrib,
+    financeBoosted: finRank >= 2,
+    dausBoosted,
+    message
+  };
 }

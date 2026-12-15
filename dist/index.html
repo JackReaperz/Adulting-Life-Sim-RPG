@@ -53,7 +53,7 @@
         <div class="deadline-clock bills-clock" id="billsClockCard"></div>
       </section>
 
-      <!-- Primary Survival Vitals (Cash, Energy, Stress, Risk) -->
+      <!-- Primary Survival Vitals (Cash, Energy, Stress) -->
       <section class="primary-vitals" id="primaryVitals" aria-label="Primary survival vitals"></section>
 
       <div class="top-actions">
@@ -107,6 +107,14 @@
       </div>
 
       <aside class="sidebar">
+        <section class="side-card core-vitals-card" id="coreVitalsCard">
+          <div class="card-title">
+            <h2>Core Vitals</h2>
+            <button class="link-btn" id="vitalsStatsLink">STATS →</button>
+          </div>
+          <div class="core-vitals-grid" id="coreVitalsGrid"></div>
+        </section>
+
         <section class="side-card profile-card">
           <div class="card-title">
             <h2>Accounts</h2>
@@ -128,8 +136,8 @@
             <h2>Takaful Shield</h2>
             <button class="link-btn" data-location="adviser">PLANS →</button>
           </div>
-          <div class="risk-meter" id="riskMeterBox"></div>
           <div class="cover-row" id="coverRow"></div>
+          <div class="cover-note" id="coverNote"></div>
         </section>
 
         <section class="side-card goal-card">
@@ -155,7 +163,7 @@
 
         <section class="side-card effects-card">
           <div class="card-title">
-            <h2>Active Status</h2>
+            <h2 class="ui-tip" tabindex="0" data-tip="Live buffs and warnings affecting your Energy, sleep recovery, and which actions are unlocked today.">Active Status</h2>
             <button class="link-btn" id="effectsHelp">GUIDE</button>
           </div>
           <div class="effects" id="effectsList"></div>
@@ -178,7 +186,10 @@
         <button class="pixel-btn big" id="collectionBtn"><b>LIFE LESSONS &amp; ENDINGS</b><small id="collectionSubmessage">Collectibles, traits &amp; endings unlocked across runs</small></button>
         <button class="pixel-btn big" id="howBtn"><b>HOW TO PLAY</b><small>15-day Bill Cycles, Confidants, and Takaful</small></button>
       </div>
-      <small>V2.0 (Living KL) · Five Confidants, Layered Home &amp; Meta Unlocks</small>
+      <div class="menu-footer-row">
+        <small>V2.1 (Living KL) · Five Confidants, Layered Home &amp; Meta Unlocks</small>
+        <button class="pixel-btn small menu-debug-btn debug-footer-btn" id="menuDebugBtn" title="Developer Debug Menu (PIN locked)">⚙️ Debug</button>
+      </div>
     </div>
   </section>
 
@@ -186,7 +197,7 @@
   <div class="overlay" id="phoneOverlay" role="dialog" aria-modal="true" aria-labelledby="phoneTitle">
     <section class="window phone-window">
       <header>
-        <div><span class="window-kicker">📱 MESSAGES · KL CHAT</span><h2 id="phoneTitle">Your Phone Inbox</h2><p>Pei Shan, Ibu Leha, Thiru, Abang Rigin, and Tessa react to your real choices.</p></div>
+        <div><span class="window-kicker">📱 MESSAGES · KL CHAT</span><h2 id="phoneTitle">Your Phone Inbox</h2><p>Pei Shan, Ibu Leha, Daus, Abang Rigin, and Tessa text you as life happens.</p></div>
         <button class="close-btn" data-close="phoneOverlay">×</button>
       </header>
       <div class="context-bar" id="phoneContextBar"></div>
@@ -217,20 +228,24 @@
   <div class="overlay" id="setupOverlay" role="dialog" aria-modal="true" aria-labelledby="setupTitle">
     <section class="window setup-window">
       <header>
-        <div><span class="window-kicker">NEW LIFE</span><h2 id="setupTitle">Choose your character</h2><p>Grounded Malaysian salaries, real company medical caps, and a 90-day reflective debrief.</p></div>
+        <div><span class="window-kicker">NEW LIFE</span><h2 id="setupTitle">Choose your character</h2><p>Real Malaysian paychecks, real bills, and 90 days to build your footing in KL.</p></div>
         <button class="close-btn" data-close="setupOverlay">×</button>
       </header>
       <div class="window-body">
         <h3>1. Pick a character</h3>
         <div class="character-grid" id="characterGrid"></div>
-        <h3>2. Pick a pace</h3>
+        <h3>2. Difficulty</h3>
+        <p class="setup-hint">Every difficulty plays the same 90-day story. Higher difficulty tightens your pay and raises living costs.</p>
         <div class="mode-grid" id="modeGrid"></div>
         <h3>3. Pick a starting trait</h3>
         <div class="trait-grid" id="traitGrid"></div>
         <h3>4. Pick a save slot</h3>
         <div class="slot-picker" id="slotPicker"></div>
         <div class="setup-footer">
-          <label>Name<input id="nameInput" maxlength="18" value="Aina"></label>
+          <div class="setup-name-row">
+            <label for="nameInput">Character Name</label>
+            <input id="nameInput" maxlength="18" value="Aina" autocomplete="off">
+          </div>
           <div class="selection-summary" id="selectionSummary"></div>
           <button class="pixel-btn primary" id="beginBtn">START MONDAY, DAY 1</button>
         </div>
@@ -246,7 +261,7 @@
         <div class="story-copy" id="introBody"></div>
       </div>
       <div class="story-footer">
-        <small>Click 📊 Stats anytime for full Health/Happy/Skill/Bonds &amp; Promotion goals.</small>
+        <small>Open 📊 Stats anytime to check your Health, Risk exposure, Skills, and Promotion checklist.</small>
         <button class="pixel-btn primary" id="introContinue">BEGIN DAY 1</button>
       </div>
     </section>
@@ -255,7 +270,7 @@
   <div class="overlay" id="careerOverlay" role="dialog" aria-modal="true" aria-labelledby="careerTitle">
     <section class="window wide-window">
       <header>
-        <div><span class="window-kicker">CAREER, STATS &amp; GEAR</span><h2 id="careerTitle">Your Full Profile &amp; Promotion Roadmap</h2><p>Secondary vitals, exact Senior Role checklist, College Mastery gauges, and Sentral Mall gear.</p></div>
+        <div><span class="window-kicker">CAREER, STATS &amp; GEAR</span><h2 id="careerTitle">Your Full Profile &amp; Promotion Roadmap</h2><p>Your health, risk exposure, promotion checklist, college skills, and KL gear.</p></div>
         <button class="close-btn" data-close="careerOverlay">×</button>
       </header>
       <div class="context-bar" id="careerContextBar"></div>
@@ -308,25 +323,18 @@
       <div class="context-bar" id="bankContextBar"></div>
       <div class="window-body">
         <div class="debt-note" id="debtNote"></div>
-        <div class="bank-summary" id="bankSummary"></div>
-        <div class="bank-extras" id="bankExtras"></div>
-        <div class="bank-feedback" id="bankFeedback" aria-live="polite"></div>
-        <div class="bank-controls">
-          <label>Amount (RM)<input id="bankAmount" class="num" type="number" min="1" step="50" value="300"></label>
+        <div class="bank-controls bank-amount-bar">
+          <label for="bankAmount">Transfer Amount (RM)<input id="bankAmount" class="num" type="number" min="1" step="50" value="300"></label>
           <div class="quick-amounts">
-            <button data-amount="100" class="num">100</button>
-            <button data-amount="300" class="num">300</button>
-            <button data-amount="1000" class="num">1,000</button>
-            <button data-amount="max">MAX</button>
+            <button data-amount="100" class="num">RM 100</button>
+            <button data-amount="300" class="num active">RM 300</button>
+            <button data-amount="500" class="num">RM 500</button>
+            <button data-amount="max">All</button>
           </div>
         </div>
-        <div class="bank-actions">
-          <button data-bank="save">Deposit Savings</button>
-          <button data-bank="withdraw">Withdraw Savings</button>
-          <button data-bank="invest">Buy Investment</button>
-          <button data-bank="sell">Sell Investment</button>
-          <button data-bank="debt">Pay Debt</button>
-        </div>
+        <div class="bank-feedback" id="bankFeedback" aria-live="polite"></div>
+        <div class="bank-account-rows" id="bankSummary"></div>
+        <div class="bank-extras" id="bankExtras"></div>
         <div class="ledger-wrap">
           <h3>Recent Transactions</h3>
           <div class="ledger" id="ledger"></div>
@@ -338,12 +346,13 @@
   <div class="overlay" id="takafulOverlay" role="dialog" aria-modal="true" aria-labelledby="takafulTitle">
     <section class="window wide-window" data-accent="mint">
       <header>
-        <div><span class="window-kicker">GOODPARTNER TAKAFUL · 0 ENERGY CONSULTATION</span><h2 id="takafulTitle">Personal Protection &amp; Tabarru' Pool</h2><p>Fill company medical caps, unlock BNM emergency waivers, and share Tabarru' surplus every 45 days.</p></div>
+        <div><span class="window-kicker">GOODPARTNER TAKAFUL · 0 ENERGY CONSULTATION</span><h2 id="takafulTitle">Firdaus "Daus" · Protection &amp; Tabarru' Pool</h2><p>Close the gap on company medical caps, run a quick claim check-up, or chat with Daus anytime.</p></div>
         <button class="close-btn" data-close="takafulOverlay">×</button>
       </header>
       <div class="context-bar" id="takafulContextBar"></div>
       <div class="window-body">
         <div class="takaful-summary" id="takafulSummaryStrip"></div>
+        <div class="takaful-office-actions" id="takafulOfficeActions"></div>
         <div class="takaful-plan-list" id="takafulPlanList"></div>
       </div>
     </section>
@@ -394,16 +403,60 @@
 
   <div class="overlay" id="helpOverlay" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
     <section class="window">
-      <header><div><span class="window-kicker">HOW TO PLAY</span><h2 id="helpTitle">Surviving &amp; Thriving in Kuala Lumpur</h2><p>Six 15-day bill cycles to climb your career, manage risk, and protect what you build.</p></div><button class="close-btn" data-close="helpOverlay">×</button></header>
+      <header><div><span class="window-kicker">SURVIVAL GUIDE</span><h2 id="helpTitle">How to Survive 90 Days in KL</h2><p>Think of this as a quick cheat sheet from a friend who has already made the expensive mistakes.</p></div><button class="close-btn" data-close="helpOverlay">×</button></header>
       <div class="window-body help-copy">
         <div class="help-grid">
-          <article><b>15-DAY BILL ENVELOPE</b><span>Watch the top Payday and Bills countdown clocks. Every 15 days, settle rent, Takaful, optional Mak allowance, and car loans in one interactive envelope.</span></article>
-          <article><b>SAFE JOB VS. FREELANCE</b><span>Workplace shifts build guaranteed payday and Career XP. Home Freelance gigs carry medium risk with big upside, boosted +30% by Mamak night leads!</span></article>
-          <article><b>BNM &amp; TAKAFUL SURPRISES</b><span>Reviewing Takaful costs 0 Energy. Under real BNM rules, emergency and accident admissions waive deductibles to RM0, plus Comprehensive unlocks Hospital Cash Allowance.</span></article>
-          <article><b>MYVI LOAN &amp; EPF AKAUN 3</b><span>Sentral Mall's RM0-down Myvi loan feels great today while squeezing your Debt Service Ratio. Keep EPF Akaun 3 untouched unless you hit a real crunch!</span></article>
+          <article><b>ENERGY, STRESS &amp; SLEEP</b><span>Every shift, class, and hangout costs hours and Energy. If Stress hits 100, your body forces a full burnout day off. Sleep at home resets your Energy and clears caffeine. Too much kopi (more than 2 doses) gives you a -20 Energy hangover the next morning.</span></article>
+          <article><b>PAYDAY &amp; BILL DAY (EVERY 15 DAYS)</b><span>Keep an eye on the top countdown clocks. Every 15 days (Day 15, 30, 45, 60, 75, 90), your salary arrives and rent, loans, Takaful, and optional Ibu allowance come due. Miss your weekday shifts and HR starts docking pay.</span></article>
+          <article><b>WORK, SKILLS &amp; WEEKEND LIFE</b><span>Clock in on weekdays (7 AM to 10 AM) to keep payday safe and earn Career XP. Weekends are yours for Asia Perfect College classes, UltraSoldier Gym, freelance gigs, or catching up with friends.</span></article>
+          <article><b>BONDS &amp; PEOPLE WHO HAVE YOUR BACK</b><span>Check your Phone Inbox for texts and Active Asks from Pei Shan, Ibu Leha, Daus, Abang Rigin, and Tessa. Ranking up confidants unlocks real perks like shift cover, food tabs, and warm support when KL gets rough.</span></article>
+          <article><b>PROTECTION BEFORE TROUBLE HITS</b><span>Company medical cards have low caps, and freelancers have none. Visiting Daus at GoodPartner Takaful costs 0 Energy and 0 time. Plans have a waiting period before they kick in, so setting them up early beats paying a RM20,000 hospital bill out of pocket.</span></article>
         </div>
-        <p class="fine-print">All costs, hospital benchmarks, and Takaful rules are educational game simulations based on Malaysian public guides, not personal financial advice.</p>
+        <p class="fine-print">All costs, hospital estimates, and Takaful rules are educational game simulations based on Malaysian public guides, not personal financial advice.</p>
       </div>
+    </section>
+  </div>
+
+  <!-- TAKAFUL EDUCATIONAL DEBRIEF MODAL -->
+  <div class="overlay" id="takafulDebriefOverlay" role="dialog" aria-modal="true" aria-labelledby="takafulDebriefTitle">
+    <section class="window takaful-debrief-window">
+      <header>
+        <div><span class="window-kicker">🛡️ WAIT, WHAT JUST HAPPENED?</span><h2 id="takafulDebriefTitle">How Protection Played Out</h2></div>
+      </header>
+      <div class="window-body" id="takafulDebriefBody"></div>
+    </section>
+  </div>
+
+  <!-- WEEKEND WELCOME MODAL -->
+  <div class="overlay" id="weekendOverlay" role="dialog" aria-modal="true" aria-labelledby="weekendTitle">
+    <section class="window small-window">
+      <header>
+        <div><span class="window-kicker">☀️ SATURDAY MORNING</span><h2 id="weekendTitle">It's the weekend!</h2></div>
+        <button class="close-btn" data-close="weekendOverlay">×</button>
+      </header>
+      <div class="window-body" id="weekendBody"></div>
+    </section>
+  </div>
+
+  <!-- PROMOTION / PERK CELEBRATION MODAL -->
+  <div class="overlay" id="promoOverlay" role="dialog" aria-modal="true" aria-labelledby="promoTitle">
+    <section class="window small-window">
+      <header>
+        <div><span class="window-kicker" id="promoKicker">🎉 MILESTONE UNLOCKED</span><h2 id="promoTitle">You Got Promoted!</h2></div>
+        <button class="close-btn" data-close="promoOverlay">×</button>
+      </header>
+      <div class="window-body" id="promoBody"></div>
+    </section>
+  </div>
+
+  <!-- PIN-LOCKED DEBUG MENU -->
+  <div class="overlay" id="debugOverlay" role="dialog" aria-modal="true" aria-labelledby="debugTitle">
+    <section class="window debug-window">
+      <header>
+        <div><span class="window-kicker">🔧 DEVELOPER TOOLS</span><h2 id="debugTitle">Debug Menu</h2></div>
+        <button class="close-btn" data-close="debugOverlay">×</button>
+      </header>
+      <div class="window-body" id="debugBody"></div>
     </section>
   </div>
 
@@ -413,6 +466,7 @@
       <div class="window-body menu-stack">
         <button class="pixel-btn primary" data-close="pauseOverlay">RESUME</button>
         <button class="pixel-btn" id="pauseHelpBtn">HOW TO PLAY</button>
+        <button class="pixel-btn debug-trigger-btn" id="pauseDebugBtn">⚙️ DEBUG MENU (PIN)</button>
         <button class="pixel-btn danger" id="resetRequestBtn">RESET THIS SLOT</button>
         <button class="pixel-btn" id="mainMenuBtn">MAIN MENU</button>
       </div>

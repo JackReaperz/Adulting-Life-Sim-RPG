@@ -1,33 +1,49 @@
 import {
   ACTION_RULES,
+  applyDebugOverride,
   CHARACTER_ASSETS,
   CHARACTERS,
+  DEBUG_CONSTANTS,
+  DEBUG_PIN,
+  HIGH_TICKET_GIGS,
   LOCATION_INFO,
+  MAX_CAREER_LEVEL,
   MODES,
+  resetDebugConstants,
   SKILL_TRACKS,
   SOCIAL_DIALOGUE,
   UPGRADES,
   WEATHER_POOL
 } from "./config.js";
 import {
+  applyDebugStatePatch,
+  canDoOvertime,
+  canDoWeekdayShift,
+  canPromoteFurther,
   clamp,
   clockText,
   computeDSRPercent,
   createNewState,
   currentMonthlyRent,
   currentRideBadge,
+  dailyActionLimit,
+  dateCooldownDays,
   daysUntilSettlement,
   esc,
   fmt,
   formatDuration,
   getCharacter,
+  getJobTitleForLevel,
   getMode,
   getSlot,
   getWeather,
   hasUpgrade,
   hour,
   hourLabel,
+  isFullTimeFreelancer,
+  isOnMedicalLeave,
   isWeekend,
+  markShiftCompleted,
   maxSkillRank,
   monthNumber,
   netWorth,
@@ -45,14 +61,18 @@ import {
   weekdayName
 } from "./state.js";
 import {
+  calculateMedicalClaim,
   calculateSurplusSharing,
   computeRiskProfile,
   coverCooldownDaysLeft,
+  DAUS_RANK2_PERK,
   getEmployerMedicalInfo,
   getMonthlyContribution,
+  getPlanBoughtDay,
   hasWellnessRebate,
   isCoverActive,
   isCoverPending,
+  recordPlanBoughtDay,
   SURPLUS_CYCLE_DAYS,
   TAKAFUL_PLANS,
   tierPremiumForState,
@@ -68,6 +88,7 @@ import {
   confidantXP,
   markShiftCoverUsed,
   nextRankThreshold,
+  pickConfidantLine,
   topConfidant
 } from "./confidants.js";
 import {
@@ -83,22 +104,33 @@ import {
 } from "./meta.js";
 import {
   activeIntents,
+  calculateCycleSavingsInterest,
+  calculateDailyInvestmentReturn,
+  checkMissedWeekdayWork,
   completeIntentsFor,
+  computeDailyStatDrift,
   ECON,
+  effectiveEventChance,
   ensureDirector,
+  eventWeightMultiplier,
   expireIntents,
   getStatStates,
   habitRiskMultiplier,
   intentForHud,
   isMedicalEvent,
+  laptopCrashOdds,
   noteMedicalHappened,
+  processDebtConsequences,
   recordHabit,
+  relationshipDailyEffects,
   resolveSettlement,
   rollDailyIntents,
+  shouldSuppressDefaultMessage,
   stateMods,
   storytellerDaily,
   takeAhLong,
-  takeForcedEvent
+  takeForcedEvent,
+  triggerDengueAlertNews
 } from "./director.js";
 
 const $ = id => document.getElementById(id);
@@ -114,6 +146,9 @@ let activityFunding = [];
 let sleepNotes = [];
 let morningEvents = [];
 let activeDilemmaChoices = null;
+let settlementStep = 1;
+let debugUnlocked = false;
+let pendingPerkPopups = [];
 
 function character() {
   return getCharacter(state);
@@ -131,11 +166,34 @@ function gainConfidantXP(id, amount) {
       if (isSalaried()) state.monthlySalary += 200;
       else state.projectPay += 25;
     }
-    pushMessage(confidant.shortName, confidant.role, confidant.avatar, rankDef.chatText);
+    pushMessage(confidant.shortName, confidant.role, confidant.avatar, rankDef.chatText, "chat");
     toast(`🤝 ${confidant.shortName} Rank ${newRank}!`, `${rankDef.perkTitle}: ${rankDef.perkDesc}`, "good");
     sleepNotes.push({ label: `${confidant.shortName} Rank ${newRank}: ${rankDef.perkTitle}`, type: "happy" });
+    pendingPerkPopups.push({
+      kicker: `🤝 CONFIDANT PERK UNLOCKED · RANK ${newRank}`,
+      title: `${confidant.avatar} ${confidant.shortName}: ${rankDef.perkTitle}`,
+      body: rankDef.perkDesc,
+      note: rankDef.chatText
+    });
   }
   return rankUp;
+}
+
+function showNextPerkPopup() {
+  if (!pendingPerkPopups.length) return false;
+  const item = pendingPerkPopups.shift();
+  $("promoKicker").textContent = item.kicker;
+  $("promoTitle").textContent = item.title;
+  $("promoBody").innerHTML = `
+    <p class="event-copy">${esc(item.body)}</p>
+    ${item.note ? `<div class="event-warning"><b>NOTE</b>${esc(item.note)}</div>` : ""}
+    <div class="event-actions"><button class="pixel-btn primary" id="promoContinueBtn">NICE, GOT IT</button></div>`;
+  openOverlay("promoOverlay");
+  $("promoContinueBtn").onclick = () => {
+    closeOverlay("promoOverlay");
+    if (!showNextPerkPopup()) finishPostActivity();
+  };
+  return true;
 }
 
 function directorHooks() {
@@ -150,14 +208,26 @@ function directorHooks() {
 function mode() {
   return getMode(state);
 }
+function syncModalBodyLock() {
+  if (typeof document === "undefined") return;
+  const hasOpen = !!document.querySelector(".overlay.open");
+  document.body.classList.toggle("modal-open", hasOpen);
+}
 function openOverlay(id) {
-  $(id)?.classList.add("open");
+  const el = $(id);
+  if (!el) return;
+  el.classList.add("open");
+  const body = el.querySelector(".window-body");
+  if (body) body.scrollTop = 0;
+  syncModalBodyLock();
 }
 function closeOverlay(id) {
   $(id)?.classList.remove("open");
+  syncModalBodyLock();
 }
 function closeAll() {
   document.querySelectorAll(".overlay.open").forEach(x => x.classList.remove("open"));
+  syncModalBodyLock();
 }
 function characterAsset(id) {
   return CHARACTER_ASSETS[id] || CHARACTER_ASSETS.aina;
@@ -205,20 +275,30 @@ function shakeElement(el) {
 }
 
 // --- PERSONA-STYLE PHONE CHAT SYSTEM ---
-function pushMessage(sender, role, avatar, text) {
+function inferMessageType(sender, role, explicitType) {
+  if (explicitType === "chat" || explicitType === "task" || explicitType === "system") return explicitType;
+  const s = `${sender || ""} ${role || ""}`.toLowerCase();
+  if (/ask|reminder|deadline|task|mission/.test(s)) return "task";
+  if (/landlord|bank|hr|system|clinic|tabarru|alert|unknown|goodpartner|collection|notice|takaful/.test(s)) return "system";
+  return "chat";
+}
+
+function pushMessage(sender, role, avatar, text, type = null, timeOverride = null) {
   if (!state) return;
   state.messages = state.messages || [];
+  const msgType = inferMessageType(sender, role, type);
   state.messages.unshift({
     id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     sender,
     role,
     avatar,
     text,
+    type: msgType,
     day: state.day,
-    time: `${weekdayName(state)} ${clockText(state)}`,
+    time: timeOverride || `${weekdayName(state)} ${clockText(state)}`,
     unread: true
   });
-  state.messages = state.messages.slice(0, 28);
+  state.messages = state.messages.slice(0, 32);
   sound.play("chat");
   renderPhoneBadge();
 }
@@ -249,7 +329,7 @@ function openPhoneInbox() {
         asks
           .map(
             a => `
-        <div class="intent-item ${a.urgent ? "urgent" : ""}">
+        <div class="intent-item msg-bubble-task ${a.urgent ? "urgent" : ""}">
           <div><strong>${esc(a.text)}</strong><small>From ${esc(a.from)}${a.locationLabel ? ` · 📍 ${esc(a.locationLabel)}` : ""}</small></div>
           <span class="intent-due">${esc(a.label)}</span>
         </div>`
@@ -259,16 +339,24 @@ function openPhoneInbox() {
   }
   $("phoneFeed").innerHTML = list.length
     ? list
-        .map(
-          m => `
-        <article class="chat-bubble">
+        .map(m => {
+          const msgType = inferMessageType(m.sender, m.role, m.type);
+          const pill =
+            msgType === "task"
+              ? `<span class="msg-type-pill">TASK</span>`
+              : msgType === "system"
+              ? `<span class="msg-type-pill">NOTICE</span>`
+              : "";
+          const warnCls = msgType === "system" && /warning|short|alert|overdue|ah long|dock|missed|arrears/i.test(`${m.sender} ${m.text}`) ? "warn" : "";
+          return `
+        <article class="chat-bubble msg-bubble-${msgType} ${warnCls}">
           <div class="chat-meta">
-            <span>${m.avatar} <b>${esc(m.sender)}</b> <small>${esc(m.role)}</small></span>
+            <span>${m.avatar} <b>${esc(m.sender)}</b> <small>${esc(m.role)}</small> ${pill}</span>
             <time class="num">Day ${m.day} · ${esc(m.time)}</time>
           </div>
           <p>${esc(m.text)}</p>
-        </article>`
-        )
+        </article>`;
+        })
         .join("")
     : `<div class="empty-note">No messages yet. Check back after your first shift or hangout!</div>`;
   refreshAllContextBars();
@@ -279,7 +367,6 @@ function openPhoneInbox() {
 // --- LIVE DECISION CONTEXT BAR INSIDE ALL MODALS ---
 function contextStripHTML() {
   if (!state) return "";
-  const risk = computeRiskProfile(state);
   const w = getWeather(state);
   const bills = settlementBillBreakdown(state);
   const dLeft = daysUntilSettlement(state);
@@ -288,8 +375,7 @@ function contextStripHTML() {
     <span class="ctx-chip">${w.icon} <small>${w.label}</small></span>
     <span class="ctx-chip ctx-cash">💵 <b>${fmt(state.cash)}</b> <small>Cash</small></span>
     <span class="ctx-chip ${state.cash < bills.total && dLeft <= 5 ? "ctx-risk-high" : ""}">🧾 <b>${fmt(bills.total)}</b> <small>due in ${dLeft}d</small></span>
-    <span class="ctx-chip">⚡ <b>${Math.round(state.stats.energy)}/${state.maxEnergy}</b></span>
-    <span class="ctx-chip ctx-risk-${risk.level}">⚠️ <b>${risk.label}</b></span>`;
+    <span class="ctx-chip">⚡ <b>${Math.round(state.stats.energy)}/${state.maxEnergy}</b></span>`;
 }
 
 function refreshAllContextBars() {
@@ -448,6 +534,13 @@ function renderLoadSlots() {
     .join("");
 }
 
+function plainDebuffNote(c) {
+  if (c.trait === "creative") return "Work stress builds +15% faster (high Stress blocks freelance and slows Skill gains).";
+  if (c.trait === "driven") return "Stress builds +15% faster across the board (hit 100 Stress and you lose a full burnout day).";
+  if (c.trait === "flexible") return "No salary floor and no company medical card (one hospital bill hits your savings directly).";
+  return c.challenge;
+}
+
 function renderSetup() {
   const meta = loadMeta();
   $("characterGrid").innerHTML = CHARACTERS.map(c => {
@@ -458,7 +551,7 @@ function renderSetup() {
         <h4>${c.name} <small>(${c.age})</small>${unlocked ? "" : " 🔒"}</h4>
         <p><b>${c.job}</b> · ${c.salaried ? `${fmt(c.monthlyNet)}/mo net` : `~${fmt(c.projectBasePay)}/project`}</p>
         <span class="tag">${unlocked ? c.advantage : "Finish 1 run to unlock"}</span>
-        <span class="tag bad">${c.challenge}</span>
+        <span class="tag bad">${esc(plainDebuffNote(c))}</span>
         <p class="emotional">${c.goal.story}</p>
       </div>
     </button>`;
@@ -494,28 +587,40 @@ function renderSetup() {
   const c = CHARACTERS.find(x => x.id === selectedCharacter);
   const m = MODES.find(x => x.id === selectedMode);
   const occupied = getSlot(selectedSlot);
-  $("selectionSummary").innerHTML = `<b>${c.job}</b> · ${c.employerMedicalLabel}<br>${m.name} · 15-Day Settlement Cycles · Slot ${selectedSlot}`;
+  $("selectionSummary").innerHTML = `<b>${esc(c.job)}</b> · ${esc(c.employerMedicalLabel)}<br>${esc(m.name)} Difficulty · 90-Day KL Run · Slot ${selectedSlot}`;
   $("beginBtn").textContent = occupied ? "REPLACE SLOT & START" : "START MONDAY, DAY 1";
 }
 
 function renderIntro() {
   const c = character();
   const bills = settlementBillBreakdown(state);
+  const emp = getEmployerMedicalInfo(state);
+  const empPlain = emp.hasGroupCover
+    ? `Company card covers up to ${fmt(emp.cap)} at the hospital. Anything past that comes out of your own pocket.`
+    : "No company medical card. As a full-time freelancer, 100% of any hospital bill lands on you.";
+  const debtPlain =
+    state.debt > 0
+      ? `${c.debtName} (${fmt(state.debt)} left): real monthly interest ticks every 30 days, so chip away when you can.`
+      : "Starting debt-free. Keep your buffer healthy so emergencies do not force you into borrowing.";
+  const day1Nudge = c.salaried
+    ? `Clock in for your first shift at ${c.workplace} (7 AM to 10 AM), then explore KL once work is done.`
+    : "Take your first client project or grab a kopi at the Mamak, then explore KL at your own pace.";
+
   setCharacterArt("introCharacterImage", c.id);
-  $("introTitle").textContent = `Meet ${state.name}`;
+  $("introTitle").textContent = `Monday Morning, ${state.name}`;
   $("introBody").innerHTML = `
     <h3>${esc(c.job)} · Age ${state.age}</h3>
     <p>${esc(c.intro)}</p>
     <div class="story-facts">
-      <span>INCOME<b>${c.salaried ? `${fmt(c.monthlyNet / 2)} every 15 days (+ OT)` : `Project pay (~${fmt(c.projectBasePay)}/gig)`}</b></span>
-      <span>FIRST BILL DAY (DAY 15)<b>${fmt(bills.total)} due (Rent${bills.halfMak ? " + Mak" : ""})</b></span>
-      <span>EMPLOYER COVER<b>${esc(c.employerMedicalLabel)}</b></span>
-      <span>STARTING DEBT<b>${esc(c.debtName)} · ${fmt(state.debt)}</b></span>
+      <span>PAY &amp; RENT<b>${c.salaried ? `${fmt(c.monthlyNet / 2)} every 15 days` : `~${fmt(c.projectBasePay)}/project`} · Rent ${fmt(bills.halfRent)}/15d${bills.halfMak ? ` + Ibu Leha ${fmt(bills.halfMak)}` : ""}</b></span>
+      <span>FIRST BILL DAY (DAY 15)<b>${fmt(bills.total)} due in 15 days</b></span>
+      <span>MEDICAL COVER<b>${esc(empPlain)}</b></span>
+      <span>STARTING DEBT<b>${esc(debtPlain)}</b></span>
     </div>
-    <div class="story-goal"><b>YOUR 3-MONTH GOAL: ${esc(c.goal.title)}</b><br>${esc(c.goal.story)}</div>
+    <div class="story-goal"><b>YOUR 90-DAY GOAL: ${esc(c.goal.title)}</b><br>${esc(c.goal.story)}</div>
     <div class="event-warning">
-      <b>HOW KL WORKS</b>
-      Watch your top <b>Payday &amp; Bills Clocks</b> (settled every 15 days). Balance safe weekday shifts against medium-risk Freelance gigs (boosted by Mamak leads!), train Skills across sessions, and protect your run at GoodPartner Takaful.
+      <b>YOUR FIRST MOVE TODAY</b>
+      ${esc(day1Nudge)}
     </div>`;
   openOverlay("introOverlay");
 }
@@ -548,12 +653,12 @@ function statusEffects() {
 
 function explainEffects() {
   $("effectsExplanation").innerHTML = [
-    ["15-Day Settlement Envelope", "Every 15 days (Day 15, 30, 45...), Payday & Bills land in one interactive envelope: half-month rent, Takaful, Myvi car loan, and optional Mak allowance."],
-    ["Day Job vs. Freelance & Mamak", "Workplace shifts are low-risk and guaranteed on Payday. Home Freelance gigs are medium-risk with variable pay (RM60 to RM340), boosted sharply by Mamak Inspiration sparks!"],
-    ["BNM & Authentic Takaful", "Reviewing Takaful takes 0 Energy and 0 time. Cancelling sets a 7-day cooling-off lock. Under BNM rules, emergency/accident admissions waive deductibles to RM0!"],
-    ["Myvi Loan & EPF Akaun 3", "Sentral Mall offers an RM0-down Myvi Graduate Loan (RM580/mo) that tests your Debt Service Ratio. Salaried workers also build EPF Akaun 3 as an emergency lifeline."],
-    ["Persona-Style Skill Ranks", "Train 3, 4, or 5 sessions at Asia Perfect College to reach Rank 1, 2, or 3 for permanent salary, freelance, stress, and Takaful perks."],
-    ["KL Weather & Risk Meter", "Daily weather (Monsoon, Haze, Dengue Alert) and lifestyle habits visibly shift your Life Risk Meter and hospital/commute odds."]
+    ["15-Day Bill Cycle", "Every 15 days (Day 15, 30, 45...), payday and bills arrive together: rent, Takaful, Myvi instalment, loan minimum, and optional Ibu Leha allowance."],
+    ["Weekday Shifts vs. Freelance", "Weekday shifts (Mon to Fri, 7 AM to 10 AM) keep payday safe and build Career XP. Freelance gigs pay straight into cash, and Mamak leads boost your odds of landing a big client."],
+    ["GoodPartner Takaful & Daus", "Checking plans or running a Claim Check-Up with Daus costs 0 Energy and 0 time. Under BNM rules, emergency and accident admissions waive deductibles to RM0."],
+    ["Myvi Loan & EPF Akaun 3", "The RM0-down Myvi Graduate Loan feels great right away, though RM580/mo squeezes your Debt Service Ratio. Save EPF Akaun 3 for genuine cash emergencies."],
+    ["Asia Perfect College", "Finish 3 to 5 sessions per rank to unlock permanent salary, freelance, stress, and Takaful perks."],
+    ["KL Weather & Health", "Monsoon rain, afternoon haze, and Dengue Alerts shift your daily risk. Check 📊 Stats anytime to see your full Risk Exposure."]
   ]
     .map(([title, text]) => `<article><b>${title}</b><span>${text}</span></article>`)
     .join("");
@@ -575,10 +680,11 @@ function repetitionRestriction(a) {
   const rule = ACTION_RULES[a.id];
   const h = state.actionUsage?.[a.id];
   if (!rule) return null;
-  if (rule.daily && repetitionCount(a.id) >= rule.daily) {
+  const limit = dailyActionLimit(state, a.id);
+  if (limit && repetitionCount(a.id) >= limit) {
     return rule.reason || `${a.title} already done today`;
   }
-  const cd = a.id === "network" ? recruiterCooldownDays() : rule.cooldown;
+  const cd = a.id === "network" ? recruiterCooldownDays() : a.id === "date" ? dateCooldownDays(state) : rule.cooldown;
   if (cd && h) {
     const left = cd - (state.totalDays - h.lastDay);
     if (left > 0) return `Available again in ${left} day${left === 1 ? "" : "s"}`;
@@ -591,7 +697,8 @@ function recordActionUse(id) {
   state.actionUsage[id] = { lastDay: state.totalDays, count: count + 1 };
 }
 function socialDialogue(id) {
-  return SOCIAL_DIALOGUE[id][(state.actionCounts[id] || 0) % SOCIAL_DIALOGUE[id].length];
+  const arr = SOCIAL_DIALOGUE[id];
+  return arr ? arr[(state.actionCounts[id] || 0) % arr.length] : "Good catch-up.";
 }
 
 function mamakMealTitle() {
@@ -602,14 +709,28 @@ function mamakMealTitle() {
   return "Late-Night Roti Banjir Supper";
 }
 function dateTitle() {
-  const evening = hour(state) >= 17;
-  if (state.relationship === "Dating") return evening ? "Dinner Date with Partner" : "Weekend Coffee with Partner";
-  if (state.relationship === "Seeing Someone") return evening ? "Evening Date" : "Afternoon Coffee Date";
-  return evening ? "Supper Date with App Match" : "Kopi Date with App Match";
+  const h = hour(state);
+  const slot = h >= 5 && h < 12 ? "Morning" : h >= 12 && h < 17 ? "Afternoon" : h >= 17 && h < 21 ? "Evening" : "Late-Night";
+  if (state.relationship === "Dating") {
+    if (slot === "Morning") return "Morning Kopi with Tessa";
+    if (slot === "Afternoon") return "Afternoon Coffee Date with Tessa";
+    if (slot === "Evening") return "Evening Dinner Date with Tessa";
+    return "Late-Night Teh Tarik with Tessa";
+  }
+  if (state.relationship === "Seeing Someone") {
+    if (slot === "Morning") return "Morning Coffee Date with Tessa";
+    if (slot === "Afternoon") return "Afternoon Coffee Date with Tessa";
+    if (slot === "Evening") return "Evening Date with Tessa";
+    return "Late-Night Supper Date with Tessa";
+  }
+  if (slot === "Morning") return "Morning Kopi Date with Tessa";
+  if (slot === "Afternoon") return "Afternoon Coffee Date with Tessa";
+  if (slot === "Evening") return "Evening Hangout with Tessa";
+  return "Late-Night Supper Date with Tessa";
 }
 
 function dailyLivingCost() {
-  let base = 42 + (state.dailyCostExtra || 0);
+  let base = (DEBUG_CONSTANTS.dailyLivingCostBase || 42) + (state.dailyCostExtra || 0);
   if (skillRank(state, "finance") >= 1) base -= 6;
   if (confidantRank(state, "ibuleha") >= 2) base -= 5;
   if (state.startingTrait === "kampung_grit") base -= 4;
@@ -625,10 +746,7 @@ function promotionSkillRankRequirement() {
   return state.careerLevel === 1 ? 1 : 2;
 }
 function nextJobTitle() {
-  const c = character();
-  if (state.careerLevel === 1) return c.nextJob;
-  if (state.careerLevel === 2) return c.leadJob;
-  return `Principal ${c.leadJob}`;
+  return getJobTitleForLevel(state, state.careerLevel + 1);
 }
 function promotionChance() {
   let bonus = stateMods(state).promo;
@@ -724,6 +842,11 @@ function render() {
   const paydayEl = $("paydayClockCard");
   if (paydayEl) {
     const incoming = salaried ? Math.round((state.monthlySalary / 2) * m.reward) + Math.round(state.accruedOT) : state.cycleFreelanceEarned;
+    paydayEl.classList.add("ui-tip");
+    paydayEl.tabIndex = 0;
+    paydayEl.dataset.tip = salaried
+      ? "Your salary and logged overtime land every 15 days. Clock weekday shifts so HR does not dock your pay."
+      : "Tracks what you have earned from client projects and freelance gigs this 15-day cycle.";
     paydayEl.innerHTML = `
       <div class="dc-top">
         <span>${salaried ? "🟩 PAYDAY" : "🟩 CYCLE INCOME"}</span>
@@ -737,7 +860,9 @@ function render() {
   if (billsEl) {
     const short = state.cash < bills.total;
     const urgent = dLeft <= 5;
-    billsEl.className = `deadline-clock bills-clock ${short && urgent ? "critical" : urgent || short ? "warn" : ""}`;
+    billsEl.className = `deadline-clock bills-clock ui-tip ${short && urgent ? "critical" : urgent || short ? "warn" : ""}`;
+    billsEl.tabIndex = 0;
+    billsEl.dataset.tip = "Total due on your next 15-day Bill Day: rent, Takaful, loan minimums, and Ibu Leha's allowance if turned on.";
     billsEl.innerHTML = `
       <div class="dc-top">
         <span>🟥 BILLS DUE</span>
@@ -747,29 +872,69 @@ function render() {
       <div class="dc-bar"><i style="width:${cyclePct}%"></i></div>`;
   }
 
-  // PRIMARY VITALS (Cash, Energy, Stress, Risk: clean hierarchy)
+  // PRIMARY VITALS (Cash, Energy, Stress; Risk % lives in Stats modal)
   const eVal = Math.round(state.stats.energy);
   const sVal = Math.round(state.stats.stress);
   $("primaryVitals").innerHTML = `
-    <article class="vital vital-cash">
+    <article class="vital vital-cash ui-tip" tabindex="0" data-tip="Cash ready to spend now. If Cash runs out, emergencies pull from Savings, then Investments, then Debt.">
       <span>💵 CASH</span>
       <b class="num">${fmt(state.cash)}</b>
     </article>
-    <article class="vital ${eVal <= 20 ? "vital-bad" : ""}">
+    <article class="vital ui-tip ${eVal <= 20 ? "vital-bad" : ""}" tabindex="0" data-tip="Spent on shifts, classes, and hangouts. At 20 or below, 4+ hour actions lock until you sleep or rest.">
       <div class="v-head"><span>⚡ ENERGY</span><b class="num">${eVal}/${state.maxEnergy}</b></div>
       <div class="v-track"><i style="width:${(eVal / state.maxEnergy) * 100}%;background:${eVal <= 20 ? "var(--coral)" : eVal <= 45 ? "var(--amber)" : "var(--mint)"}"></i></div>
     </article>
-    <article class="vital ${sVal >= 80 ? "vital-bad" : ""}">
+    <article class="vital ui-tip ${sVal >= 80 ? "vital-bad" : ""}" tabindex="0" data-tip="At 80+, overtime and freelance lock. Hit 100 Stress and your body forces a full burnout recovery day.">
       <div class="v-head"><span>🌡️ STRESS</span><b class="num">${sVal}/100</b></div>
       <div class="v-track"><i style="width:${sVal}%;background:${sVal >= 80 ? "var(--coral)" : sVal >= 60 ? "var(--amber)" : "var(--teal)"}"></i></div>
-    </article>
-    <article class="vital vital-risk-${risk.level}">
-      <div class="v-head"><span>⚠️ RISK</span><b>${risk.label}</b></div>
-      <div class="v-track"><i style="width:${risk.score}%;background:${risk.level === "high" ? "var(--coral)" : risk.level === "medium" ? "var(--amber)" : "var(--mint)"}"></i></div>
     </article>`;
 
-  // Map Clock & Weather Pill
+  // SIDEBAR COMPACT CORE VITALS (Health, Happy, Skill, Bonds)
+  const coreEl = $("coreVitalsGrid");
+  if (coreEl) {
+    const hVal = Math.round(state.stats.health);
+    const hapVal = Math.round(state.stats.happiness);
+    const skVal = Math.round(state.stats.skill);
+    const bVal = Math.round(state.stats.bonds);
+    coreEl.innerHTML = [
+      [
+        "❤️ Health",
+        hVal,
+        hVal <= 30 ? "var(--coral)" : hVal <= 55 ? "var(--amber)" : "var(--mint)",
+        "Low Health (25 or below) locks gym and overtime and raises clinic odds. Keep it at 75+ for bonus sleep recovery."
+      ],
+      [
+        "🙂 Happy",
+        hapVal,
+        hapVal <= 30 ? "var(--coral)" : "var(--amber)",
+        "Keeps your momentum steady. At 75+ Happy, you earn bonus Bonds whenever you hang out with friends or family."
+      ],
+      [
+        "🛠️ Skill",
+        skVal,
+        "var(--teal)",
+        "Raises promotion odds, job-search offers, and freelance payouts. Train at Asia Perfect College to unlock Skill Ranks."
+      ],
+      [
+        "🤝 Bonds",
+        bVal,
+        "#c084fc",
+        "Your KL circle. Reaching 35+ unlocks dates with Tessa, and ranking up confidants unlocks perks like shift cover and mamak tabs."
+      ]
+    ]
+      .map(
+        ([label, val, color, tip]) => `
+      <div class="core-vital ui-tip" tabindex="0" data-tip="${esc(tip)}">
+        <div class="cv-head"><span>${label}</span><b class="num">${val}</b></div>
+        <div class="cv-track"><i style="width:${clamp(val)}%;background:${color}"></i></div>
+      </div>`
+      )
+      .join("");
+  }
+
+  // Map Clock, Weekend Theme & Weather Pill
   const wknd = isWeekend(state);
+  if (typeof document !== "undefined") document.body.dataset.weekend = wknd ? "true" : "false";
   $("dayLabel").textContent = `${weekdayName(state).toUpperCase()} · DAY ${state.day}/${m.days}`;
   $("clockLabel").textContent = clockText(state);
   $("periodLabel").textContent = wknd ? `WEEKEND · ${p.toUpperCase()}` : p.toUpperCase();
@@ -797,16 +962,14 @@ function render() {
     .map(([label, value]) => `<div><span>${label}</span><b class="num">${value}</b></div>`)
     .join("");
 
-  const riskEl = $("riskMeterBox");
-  if (riskEl) {
-    const thiruNote =
-      confidantRank(state, "thiru") >= 1
-        ? ` · Thiru's math: habit ×${habitRiskMultiplier(state).toFixed(2)}`
-        : "";
-    riskEl.className = `risk-meter risk-${risk.level}`;
-    riskEl.innerHTML = `
-      <div class="risk-head"><span>${w.icon} ${esc(w.label)}</span><b>${risk.score}% RISK</b></div>
-      <small>${esc(risk.reasons[0])}${esc(thiruNote)}</small>`;
+  const coverNoteEl = $("coverNote");
+  if (coverNoteEl) {
+    const activeCount = Object.keys(TAKAFUL_PLANS).filter(id => isCoverActive(state, id)).length;
+    coverNoteEl.innerHTML = `<small>${
+      activeCount > 0
+        ? `${activeCount} active plan${activeCount === 1 ? "" : "s"} with Daus · Check 📊 Stats for full Risk Exposure.`
+        : "No personal plans yet. Visiting Daus costs 0 Energy."
+    }</small>`;
   }
 
   $("coverRow").innerHTML = Object.entries(TAKAFUL_PLANS)
@@ -1119,9 +1282,12 @@ function showLadderConsequence(res) {
   }
 }
 
-function openSettlementEnvelope() {
+function openSettlementEnvelope(step = null) {
   const s = state.pendingSettlement;
   if (!s) return;
+  if (step !== null) settlementStep = step;
+  else if (!document.querySelector("#settlementOverlay.open")) settlementStep = 1;
+
   const salaried = isSalaried();
   const d = ensureDirector(state);
   const bills = settlementBillBreakdown(state);
@@ -1137,73 +1303,108 @@ function openSettlementEnvelope() {
       ? `<div class="ladder-banner"><strong>⚠️ LANDLORD WARNING ACTIVE</strong>Clear your ${fmt(d.arrears)} arrears today to avoid escalating trouble.</div>`
       : "";
 
-  $("settlementSubtitle").textContent = `Day ${s.day} of ${mode().days} · End of 15-Day Cycle`;
+  $("settlementSubtitle").textContent = `Day ${s.day} of ${mode().days} · Step ${settlementStep} of 2 (${settlementStep === 1 ? "Income Slip" : "Bills & Stamp"})`;
+
+  if (settlementStep === 1) {
+    $("settlementBody").innerHTML = `
+      <div class="env-envelope-open">
+        <div class="env-flap-header">
+          <span>✉️ DAY ${s.day} PAYDAY ENVELOPE</span>
+          <small>Step 1 of 2 · Review Your Cycle Income</small>
+        </div>
+        ${ladderWarn}
+        <div class="env-section env-income env-slip-reveal env-step-1">
+          <div class="env-title">📥 INCOME THIS CYCLE</div>
+          ${
+            salaried
+              ? `<div class="env-row"><span>Bi-Weekly Net Salary</span><b class="num good">+${fmt(s.basePay)}</b></div>
+                 ${s.otPay > 0 ? `<div class="env-row"><span>Logged Overtime</span><b class="num good">+${fmt(s.otPay)}</b></div>` : ""}
+                 ${s.savingsInterest > 0 ? `<div class="env-row"><span>Savings Interest Credited</span><b class="num good">+${fmt(s.savingsInterest)}</b></div>` : ""}
+                 <div class="env-row"><span>EPF Akaun 3 Added (Retirement Lifeline)</span><b class="num muted-num">+${fmt(s.epfGain)}</b></div>`
+              : `<div class="env-row"><span>Freelance Earned (Already in Cash)</span><b class="num good">${fmt(s.freelanceSummary)}</b></div>
+                 ${s.savingsInterest > 0 ? `<div class="env-row"><span>Savings Interest Credited</span><b class="num good">+${fmt(s.savingsInterest)}</b></div>` : ""}`
+          }
+        </div>
+        <div class="env-summary-strip ok">
+          <div><span>Cash Ready for Bills</span><b class="num">${fmt(netAfterIncome)}</b></div>
+          <div><span>Upcoming Bills Total</span><b class="num">${fmt(bills.total)}</b></div>
+        </div>
+        <div class="event-actions env-step-actions">
+          <button class="pixel-btn primary" id="envNextStepBtn">OPEN BILLS SLIP →</button>
+        </div>
+      </div>`;
+    openOverlay("settlementOverlay");
+    $("envNextStepBtn").onclick = () => {
+      sound.play("click");
+      openSettlementEnvelope(2);
+    };
+    return;
+  }
+
   $("settlementBody").innerHTML = `
-    ${ladderWarn}
-    <div class="env-section env-income">
-      <div class="env-title">📥 INCOME THIS CYCLE</div>
+    <div class="env-envelope-open">
+      <div class="env-flap-header">
+        <span>🧾 DAY ${s.day} BILLS SLIP</span>
+        <small>Step 2 of 2 · Settle &amp; Stamp Paid</small>
+      </div>
+      ${ladderWarn}
+      <div class="env-section env-bills env-slip-reveal env-step-2">
+        <div class="env-title">📤 BILLS DUE TODAY (HALF-MONTH)</div>
+        <div class="env-row"><span>${hasUpgrade(state, "studio") ? "Studio Apartment Rent" : "Rented Room"}</span><b class="num bad">-${fmt(bills.halfRent)}</b></div>
+        <div class="env-row">
+          <span>Personal Takaful ${state.waiverActive ? "(WAIVED!)" : ""}</span>
+          <b class="num ${bills.halfTakaful > 0 ? "bad" : "good"}">${bills.halfTakaful > 0 ? `-${fmt(bills.halfTakaful)}` : "RM0"}</b>
+        </div>
+        ${bills.halfCarLoan > 0 ? `<div class="env-row"><span>Perodua Myvi Loan Instalment</span><b class="num bad">-${fmt(bills.halfCarLoan)}</b></div>` : ""}
+        ${bills.halfDebtMin > 0 ? `<div class="env-row"><span>Minimum Loan Payment (Lowers Debt)</span><b class="num bad">-${fmt(bills.halfDebtMin)}</b></div>` : ""}
+        ${bills.mamakTab > 0 ? `<div class="env-row"><span>Abang Rigin's Redbook Tab</span><b class="num bad">-${fmt(bills.mamakTab)}</b></div>` : ""}
+        ${bills.bridgeLoan > 0 ? `<div class="env-row"><span>Pei Shan Bridge Loan Repayment</span><b class="num bad">-${fmt(bills.bridgeLoan)}</b></div>` : ""}
+        ${bills.arrears > 0 ? `<div class="env-row"><span>Unpaid Arrears &amp; Late Fee</span><b class="num bad">-${fmt(bills.arrears)}</b></div>` : ""}
+        ${bills.ahLongDue > 0 ? `<div class="env-row"><span>🦈 Ah Long Repayment (FINAL)</span><b class="num bad">-${fmt(bills.ahLongDue)}</b></div>` : ""}
+        <div class="env-row env-toggle-row">
+          <label class="mak-toggle">
+            <input type="checkbox" id="settlementMakToggle" ${state.makAllowanceOn ? "checked" : ""}>
+            <span>Send Ibu Leha Allowance (${confidantRank(state, "ibuleha") >= 3 ? "+8 Happy, -6 Stress" : "+6 Bonds, +4 Happy"})</span>
+          </label>
+          <b class="num ${bills.halfMak > 0 ? "bad" : "muted-num"}">${bills.halfMak > 0 ? `-${fmt(bills.halfMak)}` : "RM0"}</b>
+        </div>
+        <div class="env-total">
+          <span>TOTAL BILLS DUE</span>
+          <b class="num">${fmt(bills.total)}</b>
+        </div>
+      </div>
+
+      <div class="env-summary-strip ${shortBy > 0 ? "short" : "ok"}">
+        <div><span>Available Cash After Payday</span><b class="num">${fmt(netAfterIncome)}</b></div>
+        <div><span>Projected Cash Left</span><b class="num">${shortBy > 0 ? `SHORT BY ${fmt(shortBy)}` : fmt(netAfterIncome - bills.total)}</b></div>
+      </div>
+
       ${
-        salaried
-          ? `<div class="env-row"><span>Bi-Weekly Net Salary</span><b class="num good">+${fmt(s.basePay)}</b></div>
-             ${s.otPay > 0 ? `<div class="env-row"><span>Logged Overtime</span><b class="num good">+${fmt(s.otPay)}</b></div>` : ""}
-             <div class="env-row"><span>EPF Akaun 3 Added (Retirement Lifeline)</span><b class="num muted-num">+${fmt(s.epfGain)}</b></div>`
-          : `<div class="env-row"><span>Freelance Earned (Already in Cash)</span><b class="num good">${fmt(s.freelanceSummary)}</b></div>`
+        shortBy > 0
+          ? `<div class="env-triage">
+              <strong>Short on Cash! Bridge ${fmt(shortBy)} below, or continue to face the landlord warning ladder:</strong>
+              <div class="triage-btns">
+                ${state.savings > 0 ? `<button class="pixel-btn small" id="envPullSavings">💰 Pull from Savings (${fmt(state.savings)})</button>` : ""}
+                ${confidantRank(state, "peishan") >= 4 && !state.bridgeLoan ? `<button class="pixel-btn small" id="envBridgeLoan">🤝 Borrow RM500 from Pei Shan (0%)</button>` : ""}
+                ${state.epfAkaun3 > 0 ? `<button class="pixel-btn danger small" id="envTapEpf">🏛️ Tap EPF Akaun 3 (${fmt(state.epfAkaun3)})</button>` : ""}
+              </div>
+            </div>`
+          : ""
       }
-    </div>
 
-    <div class="env-section env-bills">
-      <div class="env-title">📤 BILLS DUE TODAY (HALF-MONTH)</div>
-      <div class="env-row"><span>${hasUpgrade(state, "studio") ? "Studio Apartment Rent" : "Rented Room"}</span><b class="num bad">-${fmt(bills.halfRent)}</b></div>
-      <div class="env-row">
-        <span>Personal Takaful ${state.waiverActive ? "(WAIVED!)" : ""}</span>
-        <b class="num ${bills.halfTakaful > 0 ? "bad" : "good"}">${bills.halfTakaful > 0 ? `-${fmt(bills.halfTakaful)}` : "RM0"}</b>
+      <div class="event-actions env-step-actions">
+        <button class="pixel-btn small" id="envBackStepBtn">← INCOME SLIP</button>
+        <button class="pixel-btn ${shortBy > 0 ? "danger" : "primary"}" id="settleEnvelopeBtn">${shortBy > 0 ? "PAY WHAT YOU CAN (SHORT!)" : "CONTINUE &amp; STAMP PAID ✓"}</button>
       </div>
-      ${bills.halfCarLoan > 0 ? `<div class="env-row"><span>Perodua Myvi Loan Instalment</span><b class="num bad">-${fmt(bills.halfCarLoan)}</b></div>` : ""}
-      ${bills.halfDebtMin > 0 ? `<div class="env-row"><span>Minimum Loan Payment (Lowers Debt)</span><b class="num bad">-${fmt(bills.halfDebtMin)}</b></div>` : ""}
-      ${bills.mamakTab > 0 ? `<div class="env-row"><span>Abang Rigin's Notebook Tab</span><b class="num bad">-${fmt(bills.mamakTab)}</b></div>` : ""}
-      ${bills.bridgeLoan > 0 ? `<div class="env-row"><span>Pei Shan Bridge Loan Repayment</span><b class="num bad">-${fmt(bills.bridgeLoan)}</b></div>` : ""}
-      ${bills.arrears > 0 ? `<div class="env-row"><span>Unpaid Arrears &amp; Late Fee</span><b class="num bad">-${fmt(bills.arrears)}</b></div>` : ""}
-      ${bills.ahLongDue > 0 ? `<div class="env-row"><span>🦈 Ah Long Repayment (FINAL)</span><b class="num bad">-${fmt(bills.ahLongDue)}</b></div>` : ""}
-      <div class="env-row env-toggle-row">
-        <label class="mak-toggle">
-          <input type="checkbox" id="settlementMakToggle" ${state.makAllowanceOn ? "checked" : ""}>
-          <span>Send Ibu Leha Allowance (${confidantRank(state, "ibuleha") >= 3 ? "+8 Happy, -6 Stress" : "+6 Bonds, +4 Happy"})</span>
-        </label>
-        <b class="num ${bills.halfMak > 0 ? "bad" : "muted-num"}">${bills.halfMak > 0 ? `-${fmt(bills.halfMak)}` : "RM0"}</b>
-      </div>
-      <div class="env-total">
-        <span>TOTAL BILLS DUE</span>
-        <b class="num">${fmt(bills.total)}</b>
-      </div>
-    </div>
-
-    <div class="env-summary-strip ${shortBy > 0 ? "short" : "ok"}">
-      <div><span>Available Cash After Payday</span><b class="num">${fmt(netAfterIncome)}</b></div>
-      <div><span>Projected Cash Left</span><b class="num">${shortBy > 0 ? `SHORT BY ${fmt(shortBy)}` : fmt(netAfterIncome - bills.total)}</b></div>
-    </div>
-
-    ${
-      shortBy > 0
-        ? `<div class="env-triage">
-            <strong>Short on Cash! Bridge ${fmt(shortBy)} below, or stamp anyway to face the landlord warning ladder:</strong>
-            <div class="triage-btns">
-              ${state.savings > 0 ? `<button class="pixel-btn small" id="envPullSavings">💰 Pull from Savings (${fmt(state.savings)})</button>` : ""}
-              ${confidantRank(state, "peishan") >= 4 && !state.bridgeLoan ? `<button class="pixel-btn small" id="envBridgeLoan">🤝 Borrow RM500 from Pei Shan (0%)</button>` : ""}
-              ${state.epfAkaun3 > 0 ? `<button class="pixel-btn danger small" id="envTapEpf">🏛️ Tap EPF Akaun 3 (${fmt(state.epfAkaun3)})</button>` : ""}
-            </div>
-          </div>`
-        : ""
-    }
-
-    <div class="event-actions">
-      <button class="pixel-btn ${shortBy > 0 ? "danger" : "primary"}" id="settleEnvelopeBtn">${shortBy > 0 ? "PAY WHAT YOU CAN (SHORT!)" : "STAMP PAID &amp; CONTINUE ✓"}</button>
     </div>`;
 
   openOverlay("settlementOverlay");
 
+  $("envBackStepBtn").onclick = () => openSettlementEnvelope(1);
+
   $("settlementMakToggle").onchange = e => {
     state.makAllowanceOn = e.target.checked;
-    openSettlementEnvelope();
+    openSettlementEnvelope(2);
   };
 
   if ($("envPullSavings")) {
@@ -1213,7 +1414,7 @@ function openSettlementEnvelope() {
       state.cash += pull;
       addLedger("Savings transfer for bills", pull);
       sound.play("coin");
-      openSettlementEnvelope();
+      openSettlementEnvelope(2);
     };
   }
 
@@ -1224,7 +1425,7 @@ function openSettlementEnvelope() {
       addLedger("Pei Shan 0% bridge loan", 500);
       sound.play("coin");
       toast("🤝 Pei Shan Wired RM500", "Zero interest. Repays cleanly on next Bill Day.", "good");
-      openSettlementEnvelope();
+      openSettlementEnvelope(2);
     };
   }
 
@@ -1239,7 +1440,7 @@ function openSettlementEnvelope() {
       adjust({ stress: 4 });
       sound.play("warn");
       toast("EPF Akaun 3 Withdrawn", `Drew ${fmt(pull)} from retirement reserve. Saved today, costs future compounding.`, "bad");
-      openSettlementEnvelope();
+      openSettlementEnvelope(2);
     };
   }
 
@@ -1332,14 +1533,44 @@ function finalizeSettlementEnvelope() {
 function openCareerDrawer() {
   sound.play("click");
   const c = character();
+  const w = getWeather(state);
+  const risk = computeRiskProfile(state);
+  const emp = getEmployerMedicalInfo(state);
   const xpNeed = promotionXPRequirement();
   const rankNeed = promotionSkillRankRequirement();
   const curMaxRank = maxSkillRank(state);
   const xpPct = clamp((state.careerXP / xpNeed) * 100);
   const xpOk = Math.round(state.careerXP) >= xpNeed;
   const rankOk = curMaxRank >= rankNeed;
+  const canPromo = canPromoteFurther(state);
   const ownedList = UPGRADES.filter(u => hasUpgrade(state, u.id));
 
+  const exposureLabel = risk.level === "high" ? "High" : risk.level === "medium" ? "Moderate" : "Low";
+  const pushingUp = [];
+  if (Math.round(state.stats.stress) >= 60) pushingUp.push("High Stress is wearing down your immune system and raising clinic odds.");
+  if (Math.round(state.stats.health) <= 55) pushingUp.push("Low Health makes illness and recovery days much more likely.");
+  if (state.caffeineToday > 2 || state.pendingCaffeinePenalty) pushingUp.push("Heavy caffeine use is straining your rest and next-morning Energy.");
+  if (w.id === "dengue_alert") pushingUp.push("Local Dengue Alert in KL raises dengue and clinic visit odds right now.");
+  else if (w.id === "monsoon") pushingUp.push("Monsoon rain makes KL roads slicker during commutes.");
+  else if (w.id === "haze") pushingUp.push("Afternoon haze raises respiratory and fatigue strain.");
+  if (hasUpgrade(state, "motorbike")) pushingUp.push("Riding a kapcai motorbike raises road accident exposure.");
+  if (confidantRank(state, "thiru") >= 1 && habitRiskMultiplier(state) > 1.15) {
+    pushingUp.push("Daus's check-up: recent overtime or skipped workouts are nudging your hospital odds upward.");
+  }
+  if (!pushingUp.length) pushingUp.push("Nothing major right now. Your daily routine is keeping emergency odds low.");
+
+  const protectingYou = [];
+  if (isCoverActive(state, "medical")) {
+    protectingYou.push(`Personal Medical Takaful (${state.coverTier?.medical === "comprehensive" ? "Comprehensive" : "Basic"}) covers big hospital bills.`);
+  }
+  if (isCoverActive(state, "income")) protectingYou.push("Income Shield & Hibah replaces daily income if MC or injury keeps you off work.");
+  if (isCoverActive(state, "ci")) protectingYou.push("Critical Illness Takaful provides a RM40,000 lump sum if a major diagnosis hits.");
+  if (emp.hasGroupCover) protectingYou.push(`Company medical card covers up to ${fmt(emp.cap)} at the hospital.`);
+  if (Math.round(state.stats.health) >= 75) protectingYou.push("Strong Health (75+) gives you +8 bonus sleep recovery and lower illness odds.");
+  if (Math.round(state.stats.stress) <= 30) protectingYou.push("Low Stress keeps your mind sharp and adds +8 bonus sleep recovery.");
+  if (!protectingYou.length) protectingYou.push("No personal Takaful active yet. Visiting Daus at GoodPartner costs 0 Energy.");
+
+  const exposureCls = risk.level === "high" ? "high" : risk.level === "medium" ? "moderate" : "low";
   $("careerBody").innerHTML = `
     <div class="secondary-vitals-strip">
       <span>❤️ Health <b class="num">${Math.round(state.stats.health)}/100</b></span>
@@ -1348,28 +1579,51 @@ function openCareerDrawer() {
       <span>🤝 Bonds <b class="num">${Math.round(state.stats.bonds)}/100</b></span>
       <span>❤️ Status <b>${esc(state.relationship)}</b></span>
     </div>
+    <section class="exposure-card exposure-${exposureCls}">
+      <div class="exposure-header">
+        <div>
+          <span class="window-kicker">HEALTH &amp; EMERGENCY EXPOSURE</span>
+          <h3>${exposureLabel} Exposure · ${w.icon} ${esc(w.label)}</h3>
+        </div>
+        <span class="exposure-badge ${exposureCls}">${exposureLabel.toUpperCase()}</span>
+      </div>
+      <div class="exposure-columns">
+        <div class="exposure-list exposure-push">
+          <b>What is pushing your odds up</b>
+          <ul>${pushingUp.map(item => `<li>${esc(item)}</li>`).join("")}</ul>
+        </div>
+        <div class="exposure-list exposure-shield">
+          <b>What is protecting you</b>
+          <ul>${protectingYou.map(item => `<li>${esc(item)}</li>`).join("")}</ul>
+        </div>
+      </div>
+    </section>
     <div class="career-hero-grid">
       <section class="career-panel">
         <span class="window-kicker">CAREER LADDER</span>
-        <h3>${esc(state.job)} (Level ${state.careerLevel})</h3>
-        <p class="career-sub">${c.salaried ? `Monthly Net: <b>${fmt(state.monthlySalary)}/mo</b> (Paid Day 15 & 30)` : `Project Base: <b>${fmt(state.projectPay)}/project</b>`}</p>
-        <div class="promo-box">
-          <div class="promo-head">
-            <span>Next Role: <b>${esc(nextJobTitle())}</b></span>
-            <span class="promo-reward">${c.salaried ? "+RM500/mo" : "+RM65/project"}</span>
-          </div>
-          <div class="promo-req ${xpOk ? "met" : ""}">
-            <span>${xpOk ? "✓" : "○"} Career XP (${Math.round(state.careerXP)} / ${xpNeed})</span>
-            <div class="mini-track"><i style="width:${xpPct}%"></i></div>
-          </div>
-          <div class="promo-req ${rankOk ? "met" : ""}">
-            <span>${rankOk ? "✓" : "○"} Any College Skill Rank ${rankNeed}+ (Highest: Rank ${curMaxRank})</span>
-          </div>
-          <small class="promo-odds">Live promotion odds: <b class="num">${Math.round(promotionChance() * 100)}%</b></small>
-        </div>
+        <h3>${esc(state.job)} (Level ${state.careerLevel}/${MAX_CAREER_LEVEL})</h3>
+        <p class="career-sub">${isSalaried() ? `Monthly Net: <b>${fmt(state.monthlySalary)}/mo</b> (Paid Day 15 &amp; 30)` : `Project Base: <b>${fmt(state.projectPay)}/project</b>`}</p>
+        ${
+          canPromo
+            ? `<div class="promo-box">
+                <div class="promo-head">
+                  <span>Next Role: <b>${esc(nextJobTitle())}</b></span>
+                  <span class="promo-reward">${isSalaried() ? "+RM500/mo" : "+RM65/project"}</span>
+                </div>
+                <div class="promo-req ${xpOk ? "met" : ""}">
+                  <span>${xpOk ? "✓" : "○"} Career XP (${Math.round(state.careerXP)} / ${xpNeed})</span>
+                  <div class="mini-track"><i style="width:${xpPct}%"></i></div>
+                </div>
+                <div class="promo-req ${rankOk ? "met" : ""}">
+                  <span>${rankOk ? "✓" : "○"} Any College Skill Rank ${rankNeed}+ (Highest: Rank ${curMaxRank})</span>
+                </div>
+                <small class="promo-odds">Live promotion odds: <b class="num">${Math.round(promotionChance() * 100)}%</b></small>
+              </div>`
+            : `<div class="promo-box"><div class="promo-head"><span>★ TOP CAREER LEVEL REACHED</span><span class="promo-reward">MAX LV ${MAX_CAREER_LEVEL}</span></div><small class="promo-odds">You have climbed all the way to the top of your track.</small></div>`
+        }
       </section>
       <section class="career-panel">
-        <span class="window-kicker">OWNED GEAR &amp; LIFESTYLE (${ownedList.length}/${UPGRADES.length})</span>
+        <span class="window-kicker">OWNED GEAR &amp; LIFESTYLE</span>
         <h3>Your KL Setup</h3>
         ${
           ownedList.length
@@ -1688,6 +1942,93 @@ function renderTakafulHub() {
       <small>Received: ${fmt(state.totals.surplusReceived || 0)} · Claims: ${fmt(state.totals.claims || 0)}</small>
     </article>`;
 
+  const officeActionsEl = $("takafulOfficeActions");
+  if (officeActionsEl) {
+    const chattedToday = state.actionUsage?.daus_chat?.lastDay === state.totalDays;
+    officeActionsEl.innerHTML = `
+      <div class="tk-card" style="margin-bottom:14px">
+        <div class="tk-card-head">
+          <div>
+            <h3>🛡️ Firdaus "Daus" Office Services</h3>
+            <p>Always useful even after your plans are active. Check your real hospital numbers or catch up with Daus.</p>
+          </div>
+          <span class="tk-badge active">DAUS R${confidantRank(state, "thiru")}/5</span>
+        </div>
+        <div class="triage-btns" style="margin-top:8px">
+          <button class="pixel-btn small" id="takafulCheckupBtn">🩺 Claim Simulator (0 Energy)</button>
+          <button class="pixel-btn small" id="takafulWellnessBtn">🌿 Tabarru' Wellness Check (0 Energy)</button>
+          <button class="pixel-btn primary small" id="takafulChatDausBtn" ${chattedToday || Math.round(state.stats.energy) < 4 ? "disabled" : ""}>💬 Chat with Daus (1 hr · -4 Energy)</button>
+        </div>
+        <div id="takafulSimResult" style="margin-top:10px"></div>
+      </div>`;
+
+    $("takafulCheckupBtn").onclick = () => {
+      sound.play("click");
+      const sampleBill = 20700;
+      const sim = calculateMedicalClaim(state, sampleBill, { isEmergency: false, daysInWard: 4 });
+      const outEl = $("takafulSimResult");
+      if (outEl) {
+        outEl.innerHTML = `
+          <div class="event-warning">
+            <b>POLICY CHECK-UP: SAMPLE RM20,700 PRIVATE HOSPITAL BILL (4 DAYS)</b>
+            Employer Card pays <b>${fmt(sim.employerPaid || 0)}</b> · Personal Medical Takaful pays <b>${fmt(sim.takafulPaid || 0)}</b>${sim.dausWaiverSaved ? ` · Daus R2 Waiver saves <b>${fmt(sim.dausWaiverSaved)}</b>` : ""} · You pay <b>${fmt(sim.outOfPocket)}</b>${sim.hospitalAllowance ? ` (plus ${fmt(sim.hospitalAllowance)} ward cash allowance!)` : ""}.
+            ${sim.outOfPocket > 3000 ? " That would dent your savings hard. Personal Medical Takaful closes that gap." : " Solid shield. Your savings stay safe if a real hospital bill hits."}
+          </div>`;
+      }
+    };
+
+    $("takafulWellnessBtn").onclick = () => {
+      sound.play("click");
+      const outEl = $("takafulSimResult");
+      if (outEl) {
+        const activeCount = Object.keys(TAKAFUL_PLANS).filter(id => isCoverActive(state, id)).length;
+        const rebateMsg = rebate
+          ? "15% Wellness Rebate is active from Personal Finance Rank 3."
+          : "Reach Personal Finance Rank 3 at Asia Perfect College for a permanent 15% Takaful rebate.";
+        const dausR2Msg =
+          confidantRank(state, "thiru") >= 2
+            ? `Daus R2 perk active: ${DAUS_RANK2_PERK.title} (${state.dausFirstClaimWaiverUsed ? "first-claim waiver used" : `RM${DAUS_RANK2_PERK.deductibleWaiver} deductible waiver ready`}).`
+            : "Reach Daus Rank 2 to unlock his First-Claim Deductible Waiver and faster 4-day waiting period.";
+        outEl.innerHTML = `
+          <div class="event-warning">
+            <b>TABARRU' WELLNESS CHECK</b>
+            ${activeCount} active plan${activeCount === 1 ? "" : "s"} · Next Tabarru' Surplus sharing in <b>${surplusIn} day${surplusIn === 1 ? "" : "s"}</b> (every ${SURPLUS_CYCLE_DAYS} days). ${rebateMsg} ${dausR2Msg}
+          </div>`;
+      }
+    };
+
+    $("takafulChatDausBtn").onclick = () => {
+      if (state.actionUsage?.daus_chat?.lastDay === state.totalDays) return;
+      if (Math.round(state.stats.energy) < 4) return toast("Not enough Energy", "Rest or grab kopi first.", "bad");
+      sound.play("click");
+      state.stats.energy -= 4;
+      state.actionUsage.daus_chat = { lastDay: state.totalDays, count: 1 };
+      adjust({ bonds: 4, stress: -2, happiness: 2 });
+      gainConfidantXP("thiru", 10);
+      advanceTime(1);
+      normaliseState(state);
+      const line =
+        typeof pickConfidantLine === "function"
+          ? pickConfidantLine(state, "thiru", { period: period(state), context: "office" })
+          : "Daus pours two cups of teh o suam and walks through a real hospital bill case with zero hard-selling.";
+      const outEl = $("takafulSimResult");
+      if (outEl) {
+        outEl.innerHTML = `<div class="event-warning"><b>💬 FIRDAUS "DAUS"</b>${esc(line)}</div>`;
+      }
+      toast("💬 Chatted with Daus", "+10 Daus XP · +4 Bonds · -2 Stress", "good");
+      renderTakafulHub();
+      const restoredOut = $("takafulSimResult");
+      if (restoredOut) {
+        restoredOut.innerHTML = `<div class="event-warning"><b>💬 FIRDAUS "DAUS"</b>${esc(line)}</div>`;
+      }
+      render();
+      if (pendingPerkPopups.length) {
+        closeOverlay("takafulOverlay");
+        showNextPerkPopup();
+      }
+    };
+  }
+
   $("takafulPlanList").innerHTML = Object.values(TAKAFUL_PLANS)
     .map(plan => {
       const status = state.cover[plan.id] || "off";
@@ -1799,11 +2140,12 @@ function handleTakafulAction(planId, tierId, action) {
     state.coverTier[planId] = tierId;
     state.cover[planId] = "pending";
     state.coverActivate[planId] = state.totalDays + waitDays;
+    recordPlanBoughtDay(state, planId);
     gainConfidantXP("thiru", 10);
     sound.play("shield");
     toast(
       `${plan.title} Submitted`,
-      `Thiru filed your ${tier.name} form (0 Energy used). Activates in ${waitDays} days.`,
+      `Daus filed your ${tier.name} form (0 Energy used). Activates in ${waitDays} days.`,
       "good"
     );
   }
@@ -1890,8 +2232,8 @@ function actionData(location) {
       {
         id: "side",
         icon: "💻",
-        title: state.inspiredCharges > 0 ? "✨ Freelance Gig (INSPIRED!)" : "Freelance Gig (Medium Risk)",
-        desc: `${bigClientPct}% Big Client (${fmt(225 * sideHustleMultiplier())} to ${fmt(320 * sideHustleMultiplier())}) · ${ghostPct}% Messy/Ghost.${isCoverActive(state, "income") ? " 🛡️ Income Shield boosts your confidence (+6% odds)." : ""}`,
+        title: state.inspiredCharges > 0 ? "✨ Freelance Gig (INSPIRED!)" : "Freelance Gig",
+        desc: `${bigClientPct}% Big Client (${fmt(225 * sideHustleMultiplier())} to ${fmt(320 * sideHustleMultiplier())}) · ${ghostPct}% Messy/Ghost.${isFullTimeFreelancer(state) ? " Full-time indie: take as many gigs as your Energy allows." : ""}${isCoverActive(state, "income") ? " 🛡️ Income Shield boosts confidence (+6% odds)." : ""}`,
         hours: 4,
         energy: sideEnergy,
         run: () => {
@@ -1900,7 +2242,18 @@ function actionData(location) {
           const messyThreshold = 1 - ghostPct / 100;
           if (inspired) state.inspiredCharges--;
           const roll = Math.random();
-          const mult = sideHustleMultiplier() * mode().reward;
+          const mult = sideHustleMultiplier() * mode().reward * (DEBUG_CONSTANTS.freelancePayMult || 1);
+          const crashChance = laptopCrashOdds(state);
+          const crashed = crashChance > 0 && Math.random() < crashChance;
+
+          if (crashed) {
+            const repair = hasUpgrade(state, "laptop") ? 90 : 180;
+            spend(repair, "Laptop breakdown repair");
+            adjust({ stress: sideStress + 6, happiness: -4 });
+            state.lastActivityStamp = "LAPTOP CRASH!";
+            state.lastDialogue = `Your laptop froze mid-export and ate the whole afternoon. Emergency repair cost ${fmt(repair)}.${hasUpgrade(state, "laptop") ? "" : " A Pro Workstation from Sentral Mall halves breakdown risk."}`;
+            return;
+          }
 
           if (roll < bigChance) {
             const earn = Math.round(random(225, 320) * mult);
@@ -1926,6 +2279,44 @@ function actionData(location) {
           }
         }
       },
+      ...HIGH_TICKET_GIGS.map(gig => ({
+        id: gig.id,
+        icon: gig.icon,
+        title: gig.title,
+        desc: gig.desc,
+        hours: gig.hours,
+        energy: gig.energy,
+        lock: () =>
+          maxSkillRank(state) < gig.minSkillRank
+            ? `Needs College Skill Rank ${gig.minSkillRank}+`
+            : null,
+        run: () => {
+          const mult = mode().reward * (DEBUG_CONSTANTS.freelancePayMult || 1);
+          const odds = clamp(
+            gig.baseOdds +
+              totalSkillRanks(state) * 0.04 +
+              (hasUpgrade(state, "laptop") ? 0.14 : 0) +
+              (state.inspiredCharges > 0 ? 0.18 : 0),
+            0.15,
+            0.9
+          );
+          if (state.inspiredCharges > 0) state.inspiredCharges--;
+          if (Math.random() < odds) {
+            const earn = Math.round(random(gig.minPay, gig.maxPay) * mult);
+            gainCash(earn, gig.title);
+            state.cycleFreelanceEarned = (state.cycleFreelanceEarned || 0) + earn;
+            adjust({ skill: 4, stress: gig.stress, happiness: 8 }, 5);
+            state.lastActivityStamp = "BIG WIN!";
+            state.lastDialogue = `They signed the proposal on the spot! ${fmt(earn)} landed straight in your account.`;
+          } else {
+            const killFee = Math.round(gig.minPay * 0.15);
+            gainCash(killFee, `${gig.title} kill fee`);
+            state.cycleFreelanceEarned = (state.cycleFreelanceEarned || 0) + killFee;
+            adjust({ skill: 2, stress: gig.stress + 3, happiness: -2 }, 2);
+            state.lastDialogue = `The client went with a cheaper agency, though you collected a ${fmt(killFee)} pitch fee and sharper portfolio work.`;
+          }
+        }
+      })),
       {
         id: "relax",
         icon: "🧘",
@@ -1946,7 +2337,10 @@ function actionData(location) {
         run: () => {
           adjust({ bonds: 4 + extraBonds, stress: confidantRank(state, "ibuleha") >= 1 ? -5 : -3 });
           gainConfidantXP("ibuleha", 10);
-          state.lastDialogue = socialDialogue("call");
+          state.lastDialogue =
+            typeof pickConfidantLine === "function"
+              ? pickConfidantLine(state, "ibuleha", { period: period(state), context: "call" })
+              : socialDialogue("call");
         }
       },
       {
@@ -1968,21 +2362,25 @@ function actionData(location) {
       {
         id: "shift",
         icon: "🧑‍💼",
-        title: salaried ? "Weekday Shift (Safe Payday)" : "Client Project (Instant Pay)",
+        title: salaried ? "Clock In for Weekday Shift" : "Client Project (Instant Pay)",
         desc: salaried
-          ? `Low risk toward ${fmt(state.monthlySalary / 2)} Payday + 5 XP (${noticePct}% chance boss spots your work for +4 XP). Mon to Fri (7 to 10 AM).`
+          ? `Keeps your ${fmt(state.monthlySalary / 2)} Payday safe + 5 XP (${noticePct}% chance boss notices for +4 XP). Mon to Fri, 7 AM to 10 AM.`
           : `Any day (7 AM to 2 PM). Steady client payout (~${fmt(state.projectPay * mode().reward)}) + 5 Career XP.`,
         hours: 8,
         energy: shiftEnergy,
         lock: () => {
-          if (salaried && wknd) return "Weekend! Office shifts run Mon to Fri";
-          if (salaried && (hour(state) < 7 || hour(state) > 10)) return "Shifts start between 7 AM and 10 AM";
-          if (!salaried && (hour(state) < 7 || hour(state) > 14)) return "Start client projects 7 AM to 2 PM";
+          if (salaried) {
+            const check = canDoWeekdayShift(state);
+            if (!check.ok) return check.reason;
+            return null;
+          }
+          if (hour(state) < 7 || hour(state) > 14) return "Start client projects 7 AM to 2 PM";
           return null;
         },
         run: () => {
           const fri = weekdayName(state) === "Fri";
           if (salaried) {
+            markShiftCompleted(state, false);
             state.shiftsThisCycle = (state.shiftsThisCycle || 0) + 1;
             const noticed = Math.random() < noticePct / 100;
             adjust({ stress: shiftStress, skill: 1, happiness: (fri ? 3 : 0) + (noticed ? 3 : 0) }, noticed ? 9 : 5, "work");
@@ -1992,8 +2390,8 @@ function actionData(location) {
               ? "The director stopped by your desk and praised your work in front of the team. +4 bonus Career XP!"
               : fri
               ? "Friday 5:59 PM laptop shut! Week wrapped, salary safely on track for Payday."
-              : w.id === "monsoon"
-              ? "Rain battered the office glass all afternoon. Shift logged, dry indoors."
+              : typeof pickConfidantLine === "function"
+              ? pickConfidantLine(state, "peishan", { period: period(state), context: "shift" })
               : "Steady shift logged toward Payday. One step closer to your next review.";
           } else {
             const mult = hasUpgrade(state, "laptop") ? 1.25 : 1;
@@ -2010,11 +2408,17 @@ function actionData(location) {
         icon: "🌙",
         title: salaried ? "Evening Overtime (+RM140 to Payday)" : "Rush Night Edit",
         desc: salaried
-          ? `From 6 PM. +RM140 OT onto Payday + 6 XP.${otCrashPct ? ` ⚠️ ${otCrashPct}% health strain risk while tired.` : ""}`
+          ? `Weekdays right after your shift (from 6 PM). +RM140 OT onto Payday + 6 XP.${otCrashPct ? ` ⚠️ ${otCrashPct}% health strain risk while tired.` : ""}`
           : `From 6 PM. Instant ${fmt(165 * mode().reward)} payout + 6 XP.${otCrashPct ? ` ⚠️ ${otCrashPct}% health strain risk.` : ""}`,
         hours: 5,
         energy: 22,
-        lock: () => (hour(state) < 18 ? "Starts from 6 PM" : null),
+        lock: () => {
+          if (salaried) {
+            const check = canDoOvertime(state);
+            return check.ok ? null : check.reason;
+          }
+          return hour(state) < 18 ? "Starts from 6 PM" : null;
+        },
         run: () => {
           const strained = otCrashPct > 0 && Math.random() < otCrashPct / 100;
           if (salaried) {
@@ -2035,25 +2439,29 @@ function actionData(location) {
           }
         }
       },
-      {
-        id: "promote",
-        icon: "📈",
-        title: `Pitch for ${nextJobTitle()}`,
-        desc: `${salaried ? "+RM500/mo" : "+RM65/project"} (${Math.round(promotionChance() * 100)}% odds). Needs ${xpNeed} XP & Skill Rank ${rankNeed}+.`,
-        hours: 3,
-        energy: 12,
-        lock: () =>
-          wknd && salaried
-            ? "Reviews happen Mon to Fri"
-            : Math.round(state.careerXP) < xpNeed
-            ? `Need ${xpNeed} Career XP (now ${Math.round(state.careerXP)})`
-            : maxSkillRank(state) < rankNeed
-            ? `Need College Skill Rank ${rankNeed}+`
-            : hour(state) < 9 || hour(state) >= 18
-            ? "Available 9 AM to 6 PM"
-            : null,
-        run: attemptPromotion
-      },
+      ...(canPromoteFurther(state)
+        ? [
+            {
+              id: "promote",
+              icon: "📈",
+              title: `Pitch for ${nextJobTitle()}`,
+              desc: `${salaried ? "+RM500/mo" : "+RM65/project"} (${Math.round(promotionChance() * 100)}% odds). Needs ${xpNeed} XP & Skill Rank ${rankNeed}+.`,
+              hours: 3,
+              energy: 12,
+              lock: () =>
+                wknd && salaried
+                  ? "Reviews happen Mon to Fri"
+                  : Math.round(state.careerXP) < xpNeed
+                  ? `Need ${xpNeed} Career XP (now ${Math.round(state.careerXP)})`
+                  : maxSkillRank(state) < rankNeed
+                  ? `Need College Skill Rank ${rankNeed}+`
+                  : hour(state) < 9 || hour(state) >= 18
+                  ? "Available 9 AM to 6 PM"
+                  : null,
+              run: attemptPromotion
+            }
+          ]
+        : []),
       {
         id: "search",
         icon: "🔎",
@@ -2095,8 +2503,9 @@ function actionData(location) {
                   "Senior Colleague",
                   "🐈",
                   covered
-                    ? "You actually handed in your letter?! Smart move setting up your own Takaful with Thiru first. Rootin' for you!"
-                    : "Wait, you quit without personal medical cover?! Brave, bro. Please go see Thiru before anything happens."
+                    ? "You actually handed in your letter?! Smart move setting up your own Takaful with Daus first. Rootin' for you!"
+                    : "Wait, you quit without personal medical cover?! Brave, bro. Please go see Daus before anything happens.",
+                  "chat"
                 );
                 state.lastDialogue = covered
                   ? "You handed in your badge with a calm chest. Your personal Takaful stays active, and your calendar is finally yours."
@@ -2117,6 +2526,7 @@ function actionData(location) {
               lock: () => (wknd ? "Weekday shifts only" : null),
               run: () => {
                 markShiftCoverUsed(state);
+                markShiftCompleted(state, true);
                 state.shiftsThisCycle = (state.shiftsThisCycle || 0) + 1;
                 adjust({ stress: -8, happiness: 5 }, 4, "work");
                 gainConfidantXP("peishan", 6);
@@ -2220,29 +2630,34 @@ function actionData(location) {
             state.lastActivityStamp = "SURPRISE LEAD!";
             state.lastDialogue = "Mid-supper, Pei Shan remembers a friend needing quick help this week. Inspired buff (+30% freelance odds) added!";
           } else {
-            state.lastDialogue = socialDialogue("mamak_hangout");
+            state.lastDialogue =
+              typeof pickConfidantLine === "function"
+                ? pickConfidantLine(state, "rigin", { period: period(state), context: "lepak" })
+                : socialDialogue("mamak_hangout");
           }
         }
       },
       {
         id: "network",
         icon: "🤝",
-        title: "Kopi with Industry Recruiter",
-        desc: `Every ${recruiterCooldownDays()} days. Bonds +${4 + extraBonds}, Skill +1, Career XP +4 (+6 Thiru XP).`,
+        title: "Kopi with Shalini (Recruiter)",
+        desc: `Every ${recruiterCooldownDays()} days. Bonds +${4 + extraBonds}, Skill +1, Career XP +4.`,
         hours: 2,
         energy: 10,
         cost: Math.max(12, Math.round(22 * riginDiscount)),
         run: () => {
           adjust({ bonds: 4 + extraBonds, skill: 1, stress: 1 }, 4);
-          gainConfidantXP("thiru", 6);
-          state.lastDialogue = socialDialogue("network");
+          state.lastDialogue =
+            typeof pickConfidantLine === "function"
+              ? pickConfidantLine(state, "shalini", { period: period(state), context: "network" })
+              : socialDialogue("network");
         }
       },
       {
         id: "date",
         icon: "🏺",
-        title: dateTitle() + " (Tessa)",
-        desc: `${state.relationship} · Needs Bonds 35 · 2d cooldown. Bonds +${12 + extraBonds}, Happy +9, Stress -${confidantRank(state, "tessa") >= 2 ? 5 : 2} (+12 Tessa XP).`,
+        title: dateTitle(),
+        desc: `${state.relationship} · Needs Bonds 35 · ${dateCooldownDays(state) === 0 ? "No cooldown (R5!)" : `${dateCooldownDays(state)}d cooldown`}. Bonds +${12 + extraBonds}, Happy +9, Stress -${confidantRank(state, "tessa") >= 2 ? 5 : 2} (+12 Tessa XP).`,
         hours: 3,
         energy: 12,
         cost: dateCost,
@@ -2252,7 +2667,10 @@ function actionData(location) {
           state.dateCount++;
           state.relationship = relationshipStage(state);
           if (state.relationship === "Dating") state.partnerEstablished = true;
-          state.lastDialogue = socialDialogue("date");
+          state.lastDialogue =
+            typeof pickConfidantLine === "function"
+              ? pickConfidantLine(state, "tessa", { period: period(state), context: "date" })
+              : socialDialogue("date");
           adjust({ bonds: 12 + extraBonds, happiness: 9, stress: confidantRank(state, "tessa") >= 2 ? -5 : -2 });
           gainConfidantXP("tessa", 12);
         }
@@ -2363,7 +2781,16 @@ function doActivity(location, id) {
     if (a.cost) {
       if (state.cash < a.cost && a.allowTab) {
         state.mamakTab = (state.mamakTab || 0) + a.cost;
-        sleepNotes.push({ label: `Abang Rigin Tab +${fmt(a.cost)}`, type: "time" });
+        sleepNotes.push({ label: `Abang Rigin Redbook Tab +${fmt(a.cost)}`, type: "time" });
+        if (!state.redbookTabSeen) {
+          state.redbookTabSeen = true;
+          pendingPerkPopups.push({
+            kicker: "📒 PERK ACTIVATED · ABANG RIGIN",
+            title: "Redbook Tab Opened",
+            body: "Abang Rigin waved off your empty wallet and jotted your meal into his little red notebook. You can eat here even at RM0 cash, and the total settles cleanly on Bill Day with zero interest.",
+            note: `"Eat first, settle when salary comes in. Nobody works well on an empty stomach."`
+          });
+        }
       } else {
         spend(a.cost, a.title);
       }
@@ -2378,6 +2805,9 @@ function doActivity(location, id) {
         sleepNotes.push({ label: `Ask done: ${item.it.short}`, type: "happy" });
       }
       if (!state.lastActivityStamp) state.lastActivityStamp = "ASK DONE!";
+    }
+    if (shouldSuppressDefaultMessage(doneIntents) && state.messages?.length > 1) {
+      // Keep the completed Ask message cleanly without duplicate generic chatter
     }
     if (a.hours > 0) advanceTime(a.hours);
 
@@ -2476,8 +2906,34 @@ function diffResults(b, a) {
   return items;
 }
 
+function maybeShowWeekendBanner() {
+  if (!state || weekdayName(state) !== "Sat") return false;
+  if (state.lastWeekendBannerDay === state.totalDays) return false;
+  state.lastWeekendBannerDay = state.totalDays;
+  const salaried = isSalaried();
+  $("weekendTitle").textContent = `It's the weekend! (Day ${state.day})`;
+  $("weekendBody").innerHTML = `
+    <p class="event-copy">${
+      salaried
+        ? "No office shift today or tomorrow. Take a breath, recover your Energy, or put the free hours to work."
+        : "Saturday morning in KL. Great window to catch up with friends, hit the gym, or knock out a big client brief."
+    }</p>
+    <div class="weekend-pill">🎓 Asia Perfect College · 🏋️ UltraSoldier Gym · 💻 Freelance Gigs · 🫓 Mamak &amp; Dates</div>
+    <div class="event-actions" style="margin-top:14px">
+      <button class="pixel-btn primary" id="weekendContinueBtn">ENJOY THE WEEKEND</button>
+    </div>`;
+  openOverlay("weekendOverlay");
+  $("weekendContinueBtn").onclick = () => {
+    closeOverlay("weekendOverlay");
+    finishPostActivity();
+  };
+  return true;
+}
+
 function finishPostActivity() {
-  if (state.pendingSettlement) return openSettlementEnvelope();
+  if (state.pendingSettlement) return openSettlementEnvelope(1);
+  if (pendingPerkPopups.length) return showNextPerkPopup();
+  if (maybeShowWeekendBanner()) return;
   checkEndpoint();
   if (pendingReturnLocation) {
     const back = pendingReturnLocation;
@@ -2616,18 +3072,33 @@ function adjust(changes, career = 0, context = "", rewardScale = 1) {
 }
 
 function attemptPromotion() {
-  const c = character();
+  if (!canPromoteFurther(state)) {
+    state.lastDialogue = "You have already reached the top role on your career track.";
+    return;
+  }
+  const salaried = isSalaried();
   const need = promotionXPRequirement();
   if (Math.random() < promotionChance()) {
-    state.job = nextJobTitle();
-    state.careerLevel++;
-    if (c.salaried) state.monthlySalary += 500;
+    const newLevel = state.careerLevel + 1;
+    const newTitle = getJobTitleForLevel(state, newLevel);
+    state.job = newTitle;
+    state.careerLevel = newLevel;
+    if (salaried) state.monthlySalary += 500;
     else state.projectPay += 65;
     state.careerXP = Math.max(0, state.careerXP - need);
     adjust({ happiness: 10, stress: 2 }, 0, "work");
     sound.play("rankup");
-    pushMessage("Encik Razak", "Director", "💼", `Well earned, ${state.name}! Welcome to ${state.job}. Treat yourself tonight.`);
-    state.lastDialogue = `Promotion approved! Welcome to ${state.job}. ${c.salaried ? `Monthly net rises by RM500 to ${fmt(state.monthlySalary)}/mo.` : `Base project rate rises to ${fmt(state.projectPay)}.`}`;
+    pushMessage("Encik Razak", "Director", "💼", `Well earned, ${state.name}! Welcome to ${state.job}. Treat yourself tonight.`, "chat");
+    const payLine = salaried
+      ? `Monthly net pay jumps +RM500 to ${fmt(state.monthlySalary)}/mo.`
+      : `Base project rate rises +RM65 to ${fmt(state.projectPay)}/project.`;
+    state.lastDialogue = `Promotion approved! Welcome to ${state.job}. ${payLine}`;
+    pendingPerkPopups.push({
+      kicker: `🎉 PROMOTION · LEVEL ${state.careerLevel}/${MAX_CAREER_LEVEL}`,
+      title: `Promoted to ${state.job}!`,
+      body: payLine,
+      note: "Your updated title and pay take effect immediately."
+    });
   } else {
     state.careerXP += 6;
     adjust({ stress: 4, happiness: -2 }, 0, "work");
@@ -2819,26 +3290,46 @@ function rollDailyWeather() {
   else next = "dengue_alert";
 
   if (next === "dengue_alert" && state.weather !== "dengue_alert") {
-    pushMessage("Pei Shan", "Senior Colleague", "🦟", "Heads up! The clinic near the LRT just posted a Dengue Alert. Spray repellent and stay covered!");
+    state.weather = next;
+    triggerDengueAlertNews(state, directorHooks());
+    return;
   }
   state.weather = next;
 }
 
 function processNewDay() {
   const salaried = isSalaried();
+  const hooks = directorHooks();
+
+  // Check if yesterday's weekday shift was missed (ignoring MC or Pei Shan Shift Cover)
+  const missedWork = checkMissedWeekdayWork(state, hooks);
+  if (missedWork && missedWork.missed) {
+    sleepNotes.push({ label: missedWork.note || "Missed weekday shift", type: "stress-bad" });
+  }
+
   rollDailyWeather();
   spend(dailyLivingCost(), "Daily food & commute");
 
-  if (hasUpgrade(state, "studio")) {
-    state.stats.stress = clamp(state.stats.stress - 3, 0, 100);
-    state.stats.happiness = clamp(state.stats.happiness + 4, 0, 100);
+  // Tuned daily health/stress/happiness drift (includes Studio benefits & decay)
+  const drift = computeDailyStatDrift(state);
+  if (drift) {
+    if (drift.health) state.stats.health = clamp(state.stats.health + drift.health, 0, 100);
+    if (drift.stress) state.stats.stress = clamp(state.stats.stress + drift.stress, 0, 100);
+    if (drift.happiness) state.stats.happiness = clamp(state.stats.happiness + drift.happiness, 0, 100);
   }
+  const relFx = relationshipDailyEffects(state);
+  if (relFx) {
+    if (relFx.happiness) state.stats.happiness = clamp(state.stats.happiness + relFx.happiness, 0, 100);
+    if (relFx.stress) state.stats.stress = clamp(state.stats.stress + relFx.stress, 0, 100);
+  }
+
   const dailyStressDelta = stateMods(state).dailyStress;
   if (dailyStressDelta) {
     state.stats.stress = clamp(state.stats.stress + dailyStressDelta, 0, 100);
   }
 
-  const hooks = directorHooks();
+  processDebtConsequences(state, hooks);
+
   const expired = expireIntents(state, hooks);
   if (expired.length) {
     sleepNotes.push({ label: `Missed ask: ${expired[0].it.short}`, type: "stress-bad" });
@@ -2850,12 +3341,18 @@ function processNewDay() {
   if (state.totalDays % 15 === 0) {
     const basePay = salaried ? Math.round((state.monthlySalary / 2) * mode().reward) : 0;
     const otPay = Math.round(state.accruedOT || 0);
+    const savingsInterest = calculateCycleSavingsInterest(state);
+    if (savingsInterest > 0) {
+      state.savings += savingsInterest;
+      addLedger("Savings interest credited", savingsInterest);
+    }
     state.accruedOT = 0;
     state.shiftsThisCycle = 0;
     state.pendingSettlement = {
       day: state.day,
       basePay,
       otPay,
+      savingsInterest,
       incomeAmount: basePay + otPay,
       epfGain: salaried ? 95 : 0,
       freelanceSummary: Math.round(state.cycleFreelanceEarned || 0),
@@ -2863,20 +3360,21 @@ function processNewDay() {
     };
   }
 
-  // 45-Day Tabarru' Surplus Sharing!
+  // 30-Day Tabarru' Surplus Sharing (Day 30, 60, 90)
   if (state.totalDays % SURPLUS_CYCLE_DAYS === 0) {
     const surplus = calculateSurplusSharing(state);
-    if (surplus) {
+    if (surplus && surplus.payout > 0) {
       unlockLesson("tabarru_surplus");
       gainCash(surplus.payout, "Tabarru' Surplus Sharing");
       state.totals.surplusReceived = (state.totals.surplusReceived || 0) + surplus.payout;
       morningEvents.push("surplus");
       sound.play("shield");
       pushMessage(
-        "Thiru",
-        "Risk Planner",
+        "Firdaus (Daus)",
+        "GoodPartner Takaful",
         "🛡️",
-        `Good news! Our shared Tabarru' pool had a healthy cycle. ${fmt(surplus.payout)} surplus cashback just landed in your Cash!`
+        surplus.message || `Good news! Our shared Tabarru' pool had a healthy cycle. ${fmt(surplus.payout)} surplus cashback just landed in your Cash!`,
+        "system"
       );
       toast("🛡️ Tabarru' Surplus Sharing!", `${fmt(surplus.payout)} cashback credited to Cash.`, "good");
     }
@@ -2884,55 +3382,97 @@ function processNewDay() {
     state.takafulClaimThisCycle = false;
   }
 
-  // Daily investment drift
+  // Daily investment return
   if (state.investments > 0) {
-    const before = state.investments;
-    const minDrift = skillRank(state, "finance") >= 2 ? -0.0022 : -0.0038;
-    const maxDrift = skillRank(state, "finance") >= 2 ? 0.006 : 0.0046;
-    state.investments *= 1 + random(minDrift, maxDrift);
-    state.totals.investmentGains += state.investments - before;
+    const delta = calculateDailyInvestmentReturn(state);
+    state.investments = Math.max(0, state.investments + delta);
+    state.totals.investmentGains += delta;
   }
 
-  // Activate pending Takaful plans after 7-day waiting period
+  // Activate pending Takaful plans after waiting period
   for (const id of Object.keys(TAKAFUL_PLANS)) {
     if (isCoverPending(state, id) && state.coverActivate[id] && state.totalDays >= state.coverActivate[id]) {
       state.cover[id] = "active";
       sound.play("shield");
-      pushMessage("Thiru", "Risk Planner", "🛡️", `Your ${TAKAFUL_PLANS[id].title} waiting period just cleared! You're officially covered.`);
-      toast(`${TAKAFUL_PLANS[id].title} Active`, "Protected choices & surprise perks are now live.", "good");
+      pushMessage(
+        "Firdaus (Daus)",
+        "GoodPartner Takaful",
+        "🛡️",
+        `Your ${TAKAFUL_PLANS[id].title} waiting period just cleared! You are officially covered.`,
+        "system"
+      );
+      toast(`${TAKAFUL_PLANS[id].title} Active`, "Protected choices & perks are now live.", "good");
     }
   }
 }
 
-// --- BANK (Includes EPF Akaun 3 & Mak Allowance Toggle!) ---
+// --- BANK (Grouped Controls, Persistent Amount, EPF Akaun 3 & Ibu Leha Allowance!) ---
+function syncBankQuickChips() {
+  const input = $("bankAmount");
+  if (!input) return;
+  const isMax = input.dataset.max === "true";
+  const val = String(input.value || "").trim();
+  document.querySelectorAll(".quick-amounts [data-amount]").forEach(btn => {
+    const target = btn.dataset.amount;
+    btn.classList.toggle("active", isMax ? target === "max" : target === val);
+  });
+}
+
 function renderBank() {
   const c = character();
   const dLeft = daysUntilSettlement(state);
   const estimate = state.debt * (c.debtRate / 100);
   $("debtNote").innerHTML = `<b>${esc(c.debtName)}</b> · ${c.debtRate.toFixed(2)}% monthly interest (est. +${fmt(estimate)}) · Next 15-Day Settlement in <b>${dLeft}d</b>.`;
-  $("bankSummary").innerHTML = [
-    ["cash", "Cash", fmt(state.cash), `Earned ${fmt(state.totals.earned)}`],
-    ["savings", "Savings", fmt(state.savings), `Deposited ${fmt(state.totals.saved)}`],
-    ["investments", "Investments", fmt(state.investments), `Gain ${fmt(state.totals.investmentGains)}`],
-    ["debt", "Debt", fmt(state.debt), `Repaid ${fmt(state.totals.debtPaid)}`]
-  ]
-    .map(x => `<article class="bank-stat" data-bank-stat="${x[0]}"><span>${x[1]}</span><b class="num">${x[2]}</b><small>${x[3]}</small></article>`)
-    .join("");
+  $("bankSummary").innerHTML = `
+    <div class="bank-account-row" data-bank-stat="savings">
+      <div class="bank-account-info">
+        <span>💰 SAVINGS</span>
+        <b class="num">${fmt(state.savings)}</b>
+        <small>Deposited ${fmt(state.totals.saved)} · Earns interest every 15d</small>
+      </div>
+      <div class="bank-account-actions">
+        <button class="bank-btn bank-btn-deposit" data-bank="save">Deposit</button>
+        <button class="bank-btn bank-btn-withdraw" data-bank="withdraw" ${state.savings <= 0 ? "disabled" : ""}>Withdraw</button>
+      </div>
+    </div>
+    <div class="bank-account-row" data-bank-stat="investments">
+      <div class="bank-account-info">
+        <span>📈 INVESTMENTS</span>
+        <b class="num">${fmt(state.investments)}</b>
+        <small>Net Gain ${fmt(state.totals.investmentGains)}</small>
+      </div>
+      <div class="bank-account-actions">
+        <button class="bank-btn bank-btn-deposit" data-bank="invest">Invest</button>
+        <button class="bank-btn bank-btn-withdraw" data-bank="sell" ${state.investments <= 0 ? "disabled" : ""}>Sell</button>
+      </div>
+    </div>
+    <div class="bank-account-row" data-bank-stat="debt">
+      <div class="bank-account-info">
+        <span>🧾 DEBT</span>
+        <b class="num">${fmt(state.debt)}</b>
+        <small>Repaid ${fmt(state.totals.debtPaid)}</small>
+      </div>
+      <div class="bank-account-actions">
+        <button class="bank-btn bank-btn-debt" data-bank="debt" ${state.debt <= 0 ? "disabled" : ""}>Pay Debt</button>
+      </div>
+    </div>`;
+
+  syncBankQuickChips();
 
   $("bankExtras").innerHTML = `
     <div class="bank-extra-card">
       <div>
         <span>🏛️ EPF AKAUN FLEKSIBEL (AKAUN 3)</span>
         <b class="num">${fmt(state.epfAkaun3)}</b>
-        <small>Emergency retirement reserve (${c.salaried ? "+RM95 every payday" : "self-funded"}). Withdrawing now costs future compounding.</small>
+        <small>Emergency retirement reserve (${isSalaried() ? "+RM95 every payday" : "self-funded"}). Withdrawing now costs future compounding.</small>
       </div>
       <button class="pixel-btn danger small" id="bankWithdrawEpfBtn" ${state.epfAkaun3 < 50 ? "disabled" : ""}>WITHDRAW RM200</button>
     </div>
     <div class="bank-extra-card">
       <div>
-        <span>❤️ PARENTAL ALLOWANCE (EVERY 15 DAYS)</span>
+        <span>❤️ IBU LEHA ALLOWANCE (EVERY 15 DAYS)</span>
         <b>${state.makAllowanceOn ? "ON · RM125 / 15d" : "OFF · RM0"}</b>
-        <small>Sends RM125 to Mak on Bill Day (+6 Bonds, +4 Happy).</small>
+        <small>Sends RM125 to Ibu Leha on Bill Day (+6 Bonds, +4 Happy).</small>
       </div>
       <button class="pixel-btn small" id="bankToggleMakBtn">${state.makAllowanceOn ? "TURN OFF" : "TURN ON"}</button>
     </div>`;
@@ -2953,7 +3493,7 @@ function renderBank() {
   $("bankToggleMakBtn").onclick = () => {
     state.makAllowanceOn = !state.makAllowanceOn;
     sound.play("click");
-    toast("Mak Allowance", state.makAllowanceOn ? "Set to RM125 every 15 days." : "Paused for now.", "good");
+    toast("Ibu Leha Allowance", state.makAllowanceOn ? "Set to RM125 every 15 days." : "Paused for now.", "good");
     renderBank();
     render();
   };
@@ -3039,9 +3579,10 @@ function bankTransaction(type) {
     return toast("Transfer declined", "Insufficient balance in source account.", "bad");
   }
   sound.play("coin");
-  delete input.dataset.max;
-  input.value = "300";
-  input.placeholder = "";
+  if (usingMax) {
+    delete input.dataset.max;
+    input.placeholder = "";
+  }
   state.stats.energy -= 1;
   advanceTime(0.5);
   addLedger(label, delta);
@@ -3128,7 +3669,7 @@ function buildEventOutcome(action) {
 
   if (!chosen) {
     if (state.lastEventDay === state.totalDays) return null;
-    if (Math.random() > mode().event) return null;
+    if (Math.random() > effectiveEventChance(state, mode().event)) return null;
 
     const eligible = events.filter(e => {
       const h = state.eventHistory[e.id] || { count: 0, lastDay: -999 };
@@ -3142,8 +3683,12 @@ function buildEventOutcome(action) {
     if (!eligible.length) return null;
 
     const habitMult = habitRiskMultiplier(state);
-    const weightOf = e => (isMedicalEvent(e.id) ? e.weight * habitMult : e.weight);
-    const quietWeight = 30;
+    const weightOf = e => {
+      let w = e.weight * eventWeightMultiplier(state, e.id);
+      if (isMedicalEvent(e.id)) w *= habitMult;
+      return w;
+    };
+    const quietWeight = 24;
     const total = eligible.reduce((sum, e) => sum + weightOf(e), quietWeight);
     let roll = Math.random() * total;
     if (roll < quietWeight) return null;
@@ -3216,6 +3761,10 @@ function showDilemmaPrompt(ev, customKicker = null) {
   activeDilemmaChoices = { ev, choices };
   refreshAllContextBars();
   if (ev.type === "major") sound.play("warn");
+  const compMedicalActive = isCoverActive(state, "medical") && state.coverTier?.medical === "comprehensive";
+  const hasShieldChoice = choices.some(c => c.shield);
+  const isHospitalDilemma = isMedicalEvent(ev.id) || ev.takafulLesson?.planId === "medical";
+
   $("eventKicker").textContent = customKicker || (ev.type === "major" ? "⚠️ MAJOR MOMENT" : ev.type === "story" ? "STORY MOMENT" : "KL DILEMMA");
   $("eventTitle").textContent = ev.title;
   $("eventBody").innerHTML = `
@@ -3223,16 +3772,47 @@ function showDilemmaPrompt(ev, customKicker = null) {
     <div class="dilemma-prompt-label">WHAT DO YOU DO?</div>
     <div class="dilemma-choices">
       ${choices
-        .map(
-          (ch, idx) => `
-          <button class="dilemma-choice ${ch.shield ? "shield-choice" : ""} ${ch.danger ? "danger-choice" : ""}" data-dilemma-idx="${idx}">
+        .map((ch, idx) => {
+          const isInferior =
+            compMedicalActive &&
+            (ch.inferiorWhenCovered || (isHospitalDilemma && hasShieldChoice && !ch.shield));
+          return `
+          <button class="dilemma-choice ${ch.shield ? "shield-choice" : ""} ${ch.danger ? "danger-choice" : ""} ${isInferior ? "inferior-option choice-inferior" : ""}" data-dilemma-idx="${idx}">
             <div class="dc-head"><b>${esc(ch.label)}</b><span class="num">${esc(ch.meta)}</span></div>
             <small>${esc(ch.desc)}</small>
-          </button>`
-        )
+            ${isInferior ? `<span class="choice-inferior-note">Your Comprehensive Medical Takaful already covers the panel option cleanly.</span>` : ""}
+          </button>`;
+        })
         .join("")}
     </div>`;
   openOverlay("eventOverlay");
+}
+
+function buildTakafulDebrief(ev, res) {
+  const raw = res?.takafulLesson || ev?.takafulLesson;
+  if (!raw) return null;
+  const planId = raw.planId || "medical";
+  const plan = TAKAFUL_PLANS[planId];
+  const covered =
+    typeof raw.covered === "boolean"
+      ? raw.covered
+      : isCoverActive(state, planId);
+  const text =
+    typeof raw.text === "string" && raw.text
+      ? raw.text
+      : covered
+      ? raw.covered
+      : raw.uncovered;
+  if (!text) return null;
+  const boughtDay = getPlanBoughtDay(state, planId);
+  return {
+    planId,
+    planTitle: plan ? plan.title : "Personal Takaful",
+    covered,
+    boughtDay,
+    title: raw.title || (covered ? `${plan ? plan.title : "Takaful"} Had Your Back` : "What Uncovered Looks Like"),
+    text
+  };
 }
 
 function resolveDilemmaChoice(idx) {
@@ -3247,6 +3827,8 @@ function resolveDilemmaChoice(idx) {
   if (res.stamp === "COVERED!" || res.stamp === "BNM WAIVED!" || res.surpriseBanner) sound.play("shield");
   else sound.play("click");
 
+  const takafulDebrief = buildTakafulDebrief(ev, res);
+
   const resolved = settleOutcome(
     {
       kind: "dilemma_resolved",
@@ -3256,7 +3838,8 @@ function resolveDilemmaChoice(idx) {
       text: res.summary || ev.text,
       impacts: res.impacts || [],
       surpriseBanner: res.surpriseBanner || null,
-      counterfactual: res.counterfactual || null
+      counterfactual: res.counterfactual || null,
+      takafulDebrief
     },
     before
   );
@@ -3276,6 +3859,31 @@ function renderCounterfactual(cf) {
   return `<div class="counterfactual-box ${cf.tone === "saved" ? "cf-saved" : "cf-missed"}"><strong>${esc(cf.headline)}</strong><p>${esc(cf.detail)}</p></div>`;
 }
 
+function showTakafulDebrief(debrief) {
+  closeOverlay("eventOverlay");
+  $("takafulDebriefTitle").textContent = debrief.title;
+  const receiptText =
+    debrief.covered && debrief.boughtDay
+      ? `You set up ${debrief.planTitle} back on Day ${debrief.boughtDay}. Today on Day ${state.day}, that single decision paid off.`
+      : debrief.covered
+      ? `Your ${debrief.planTitle} was active before trouble hit today.`
+      : `No active ${debrief.planTitle} was in place today (Day ${state.day}).`;
+  $("takafulDebriefBody").innerHTML = `
+    <div class="takaful-debrief-badge ${debrief.covered ? "covered" : "uncovered"}">
+      ${debrief.covered ? "🛡️ PROTECTED" : "⚠️ OUT OF POCKET"} · ${esc(debrief.planTitle.toUpperCase())}
+    </div>
+    <div class="takaful-debrief-receipt debrief-bought-tag">${esc(receiptText)}</div>
+    <div class="takaful-debrief-lesson"><p>${esc(debrief.text)}</p></div>
+    <div class="event-actions">
+      <button class="pixel-btn primary" id="takafulDebriefContinue">GOT IT, CONTINUE</button>
+    </div>`;
+  openOverlay("takafulDebriefOverlay");
+  $("takafulDebriefContinue").onclick = () => {
+    closeOverlay("takafulDebriefOverlay");
+    clearPendingOutcome();
+  };
+}
+
 function showEventResult(outcome) {
   refreshAllContextBars();
   $("eventKicker").textContent = outcome.kind === "goal" ? "MILESTONE COMPLETE" : outcome.type === "good" ? "GOOD NEWS" : "OUTCOME";
@@ -3288,9 +3896,17 @@ function showEventResult(outcome) {
       ${(outcome.impacts || []).map(x => `<div class="impact-row ${x[2]}"><span>${esc(x[0])}</span><b class="num">${formatImpactValue(x[0], x[1])}</b></div>`).join("")}
     </div>
     ${renderCounterfactual(outcome.counterfactual)}
-    <div class="event-actions"><button class="pixel-btn primary" id="eventContinue">CONTINUE</button></div>`;
+    <div class="event-actions"><button class="pixel-btn primary" id="eventContinue">${outcome.takafulDebrief ? "WAIT, WHAT JUST HAPPENED? →" : "CONTINUE"}</button></div>`;
   openOverlay("eventOverlay");
-  $("eventContinue").onclick = clearPendingOutcome;
+  $("eventContinue").onclick = () => {
+    if (outcome.takafulDebrief) {
+      const debrief = outcome.takafulDebrief;
+      outcome.takafulDebrief = null;
+      showTakafulDebrief(debrief);
+    } else {
+      clearPendingOutcome();
+    }
+  };
 }
 
 function formatImpactValue(label, value) {
@@ -3353,7 +3969,15 @@ function showReport(endingReason = null) {
   const worthDelta = worth - (state.createdWorth || 0);
   const dsr = computeDSRPercent(state);
   const savingsRate = state.totals.earned > 0 ? clamp(Math.round(((state.totals.saved + state.totals.invested + state.totals.debtPaid) / state.totals.earned) * 100), 0, 100) : 0;
-  const totalTakafulReturn = (state.totals.claims || 0) + (state.totals.surplusReceived || 0) + (state.totals.bnmWaiverSaved || 0);
+  const totalTakafulReturn =
+    (state.totals.claims || 0) +
+    (state.totals.surplusReceived || 0) +
+    (state.totals.bnmWaiverSaved || 0) +
+    (state.totals.dausWaiverSaved || 0);
+  const masteredSkills = SKILL_TRACKS.filter(t => skillRank(state, t.id) >= 3).length;
+  const totalRanks = totalSkillRanks(state);
+  const ownedItems = UPGRADES.filter(u => hasUpgrade(state, u.id)).length;
+  const maxBonds = CONFIDANTS.filter(c => confidantRank(state, c.id) >= 5).length;
   const bias = buildBiasInsight();
   const d = ensureDirector(state);
   const ending = resolveEnding(state, isBalik, goal.pct);
@@ -3362,7 +3986,7 @@ function showReport(endingReason = null) {
 
   const score = isBalik
     ? 25
-    : clamp(45 + worthDelta / 1200 + (state.stats.health + state.stats.happiness + state.stats.bonds) / 8 - state.stats.stress / 5 + goal.pct / 4 + totalSkillRanks(state) * 3);
+    : clamp(45 + worthDelta / 1200 + (state.stats.health + state.stats.happiness + state.stats.bonds) / 8 - state.stats.stress / 5 + goal.pct / 4 + totalRanks * 3);
   const grade = isBalik ? "BK" : score >= 85 ? "A" : score >= 70 ? "B" : score >= 55 ? "C" : score >= 40 ? "D" : "F";
   $("reportTitle").textContent = `${ending.icon} ${ending.title} (Day ${state.day})`;
 
@@ -3386,12 +4010,12 @@ function showReport(endingReason = null) {
       <p>${esc(bias.text)}</p>
     </div>
     <div class="report-grid">
-      <article class="report-stat"><span>NET WORTH CHANGE</span><b class="num">${worthDelta >= 0 ? "+" : "-"}${fmt(Math.abs(worthDelta))}</b></article>
-      <article class="report-stat"><span>SAVINGS &amp; DEBT RATE</span><b class="num">${savingsRate}%</b></article>
-      <article class="report-stat"><span>DEBT SERVICE RATIO</span><b class="num">${dsr}%</b></article>
-      <article class="report-stat"><span>TAKAFUL RETURN + PERKS</span><b class="num">${fmt(totalTakafulReturn)}</b></article>
-      <article class="report-stat"><span>CLOSEST ALLY</span><b>${esc(topAlly.def.shortName)} (R${topAlly.rank})</b></article>
-      <article class="report-stat"><span>ASKS COMPLETED</span><b class="num">${d.intentStats.done} / ${d.intentStats.done + d.intentStats.missed}</b></article>
+      <article class="report-stat"><span>NET WORTH SHIFT</span><b class="num">${worthDelta >= 0 ? "+" : "-"}${fmt(Math.abs(worthDelta))}</b></article>
+      <article class="report-stat"><span>TAKAFUL VALUE UNLOCKED</span><b class="num">${fmt(totalTakafulReturn)}</b></article>
+      <article class="report-stat"><span>SKILLS MASTERED</span><b class="num">${masteredSkills}/${SKILL_TRACKS.length} (${totalRanks}/12 Ranks)</b></article>
+      <article class="report-stat"><span>OWNED GEAR &amp; LIFESTYLE</span><b class="num">${ownedItems} Items</b></article>
+      <article class="report-stat"><span>MAX BONDS (RANK 5)</span><b class="num">${maxBonds}/${CONFIDANTS.length} · Top: ${esc(topAlly.def.shortName)} (R${topAlly.rank})</b></article>
+      <article class="report-stat"><span>SAVINGS RATE / DSR</span><b class="num">${savingsRate}% · DSR ${dsr}%</b></article>
     </div>
     <div class="event-actions">
       <button class="pixel-btn" id="copyRecapBtn">📋 COPY KL RECAP</button>
@@ -3529,13 +4153,14 @@ document.addEventListener("click", e => {
     const input = $("bankAmount");
     if (amount.dataset.amount === "max") {
       input.value = "";
-      input.placeholder = "MAX FOR ACTION";
+      input.placeholder = "ALL FOR ACTION";
       input.dataset.max = "true";
     } else {
       input.value = amount.dataset.amount;
       input.placeholder = "";
       delete input.dataset.max;
     }
+    syncBankQuickChips();
     return;
   }
   const bank = e.target.closest("[data-bank]");
@@ -3544,6 +4169,129 @@ document.addEventListener("click", e => {
     return;
   }
 });
+
+// --- PIN-LOCKED DEBUG MENU ---
+function openDebugMenu() {
+  renderDebugMenu();
+  openOverlay("debugOverlay");
+}
+
+function renderDebugMenu(errorMsg = "") {
+  const body = $("debugBody");
+  if (!body) return;
+  if (!debugUnlocked) {
+    body.innerHTML = `
+      <div class="debug-pin-gate">
+        <p>Enter developer PIN to unlock live balance constants and state controls.</p>
+        <input id="debugPinInput" class="debug-pin-input num" type="password" inputmode="numeric" maxlength="8" placeholder="PIN" autocomplete="off">
+        ${errorMsg ? `<div class="debug-pin-error">${esc(errorMsg)}</div>` : ""}
+        <button class="pixel-btn primary" id="debugPinSubmit">UNLOCK DEBUG MENU</button>
+      </div>`;
+    const pinInput = $("debugPinInput");
+    const submit = () => {
+      if ((pinInput?.value || "").trim() === DEBUG_PIN) {
+        debugUnlocked = true;
+        sound.play("rankup");
+        renderDebugMenu();
+      } else {
+        sound.play("warn");
+        renderDebugMenu("Wrong PIN. Try again.");
+      }
+    };
+    $("debugPinSubmit").onclick = submit;
+    pinInput?.addEventListener("keydown", ev => {
+      if (ev.key === "Enter") submit();
+    });
+    setTimeout(() => pinInput?.focus(), 40);
+    return;
+  }
+
+  const constEntries = Object.entries(DEBUG_CONSTANTS);
+  body.innerHTML = `
+    <div class="debug-panel">
+      <section class="debug-section">
+        <h3>Live Balance Constants</h3>
+        <div class="debug-grid">
+          ${constEntries
+            .map(
+              ([k, v]) => `
+            <label class="debug-row">
+              <span>${esc(k)}</span>
+              <input class="debug-num-input num" type="number" step="0.1" data-debug-const="${esc(k)}" value="${v}">
+            </label>`
+            )
+            .join("")}
+        </div>
+        <div class="debug-quick-actions">
+          <button class="pixel-btn small" id="debugApplyConsts">APPLY CONSTANTS</button>
+          <button class="pixel-btn danger small" id="debugResetConsts">RESET DEFAULTS</button>
+        </div>
+      </section>
+      ${
+        state
+          ? `<section class="debug-section">
+              <h3>Live Run State (Day ${state.day})</h3>
+              <div class="debug-grid">
+                <label class="debug-row"><span>Cash (RM)</span><input class="debug-num-input num" id="dbgCash" type="number" value="${Math.round(state.cash)}"></label>
+                <label class="debug-row"><span>Savings (RM)</span><input class="debug-num-input num" id="dbgSavings" type="number" value="${Math.round(state.savings)}"></label>
+                <label class="debug-row"><span>Debt (RM)</span><input class="debug-num-input num" id="dbgDebt" type="number" value="${Math.round(state.debt)}"></label>
+                <label class="debug-row"><span>Energy</span><input class="debug-num-input num" id="dbgEnergy" type="number" value="${Math.round(state.stats.energy)}"></label>
+                <label class="debug-row"><span>Stress</span><input class="debug-num-input num" id="dbgStress" type="number" value="${Math.round(state.stats.stress)}"></label>
+                <label class="debug-row"><span>Health</span><input class="debug-num-input num" id="dbgHealth" type="number" value="${Math.round(state.stats.health)}"></label>
+                <label class="debug-row"><span>Day</span><input class="debug-num-input num" id="dbgDay" type="number" value="${state.day}"></label>
+                <label class="debug-row"><span>Career XP</span><input class="debug-num-input num" id="dbgXp" type="number" value="${Math.round(state.careerXP)}"></label>
+              </div>
+              <div class="debug-quick-actions">
+                <button class="pixel-btn primary small" id="debugApplyState">APPLY STATE PATCH</button>
+                <button class="pixel-btn small" id="debugAddCash">+RM5,000 Cash</button>
+                <button class="pixel-btn small" id="debugFullEnergy">Full Energy / 0 Stress</button>
+              </div>
+            </section>`
+          : `<p class="muted-note">Start or load a run to edit live state fields.</p>`
+      }
+    </div>`;
+
+  $("debugApplyConsts").onclick = () => {
+    body.querySelectorAll("[data-debug-const]").forEach(inp => {
+      applyDebugOverride(inp.dataset.debugConst, inp.value);
+    });
+    toast("Debug Constants Updated", "Live balance multipliers applied.", "good");
+    if (state) render();
+  };
+  $("debugResetConsts").onclick = () => {
+    resetDebugConstants();
+    renderDebugMenu();
+    toast("Debug Constants Reset", "Back to default balance.", "good");
+    if (state) render();
+  };
+  if (state && $("debugApplyState")) {
+    $("debugApplyState").onclick = () => {
+      applyDebugStatePatch(state, {
+        cash: Number($("dbgCash").value),
+        savings: Number($("dbgSavings").value),
+        debt: Number($("dbgDebt").value),
+        energy: Number($("dbgEnergy").value),
+        stress: Number($("dbgStress").value),
+        health: Number($("dbgHealth").value),
+        day: Number($("dbgDay").value),
+        careerXP: Number($("dbgXp").value)
+      });
+      render();
+      renderDebugMenu();
+      toast("State Patched", "Live run values updated.", "good");
+    };
+    $("debugAddCash").onclick = () => {
+      applyDebugStatePatch(state, { cash: state.cash + 5000 });
+      render();
+      renderDebugMenu();
+    };
+    $("debugFullEnergy").onclick = () => {
+      applyDebugStatePatch(state, { energy: state.maxEnergy, stress: 0, health: 100 });
+      render();
+      renderDebugMenu();
+    };
+  }
+}
 
 $("newGameBtn").onclick = () => {
   selectedCharacter = "aina";
@@ -3564,6 +4312,7 @@ $("helpBtn").onclick = () => openOverlay("helpOverlay");
 $("effectsHelp").onclick = explainEffects;
 $("careerBtn").onclick = openCareerDrawer;
 $("identityCareerTrigger").onclick = openCareerDrawer;
+if ($("vitalsStatsLink")) $("vitalsStatsLink").onclick = openCareerDrawer;
 $("phoneBtn").onclick = openPhoneInbox;
 if ($("openPhoneFromAsks")) $("openPhoneFromAsks").onclick = openPhoneInbox;
 $("soundBtn").onclick = () => {
@@ -3598,6 +4347,7 @@ $("activityContinue").onclick = () => {
 $("bankAmount").oninput = () => {
   delete $("bankAmount").dataset.max;
   $("bankAmount").placeholder = "";
+  syncBankQuickChips();
 };
 $("menuBtn").onclick = () => openOverlay("pauseOverlay");
 $("goHomeBtn").onclick = () => openLocation("home");
@@ -3605,6 +4355,23 @@ $("pauseHelpBtn").onclick = () => {
   closeOverlay("pauseOverlay");
   openOverlay("helpOverlay");
 };
+if ($("pauseDebugBtn")) {
+  $("pauseDebugBtn").onclick = () => {
+    closeOverlay("pauseOverlay");
+    openDebugMenu();
+  };
+}
+if ($("menuDebugBtn")) {
+  $("menuDebugBtn").onclick = () => openDebugMenu();
+}
+if (typeof document !== "undefined") {
+  document.addEventListener("keydown", ev => {
+    if (ev.ctrlKey && ev.shiftKey && (ev.key === "D" || ev.key === "d")) {
+      ev.preventDefault();
+      openDebugMenu();
+    }
+  });
+}
 $("resetRequestBtn").onclick = () => {
   closeOverlay("pauseOverlay");
   openOverlay("resetOverlay");

@@ -15,37 +15,47 @@ export const STARTING_TRAITS = [
     icon: "🌱",
     desc: "Standard KL start with no extra modifiers.",
     unlockHint: "Always available",
-    alwaysUnlocked: true
+    alwaysUnlocked: true,
+    effects: {}
   },
   {
     id: "kampung_grit",
     name: "Kampung Grit",
     icon: "🌾",
-    desc: "+10 starting Health & -RM4/day permanent food cost.",
-    unlockHint: "Finish any 90-day run"
+    desc: "+12 starting Health, +RM150 cash, -RM5/day food cost, and 25% slower Health decay from Day 1.",
+    unlockHint: "Finish any 90-day run",
+    effects: { startHealth: 12, startCash: 150, dailyCostDelta: -5, healthDecayMult: 0.75 }
   },
   {
     id: "mamak_diplomat",
     name: "Mamak Diplomat",
     icon: "🍜",
-    desc: "+25% Confidant XP & start at Rank 1 with Abang Rigin.",
-    unlockHint: "Reach Rank 5 with any Confidant"
+    desc: "+30% Confidant XP, +10 starting Bonds, start at Rank 1 with Abang Rigin (25% off Mamak), and 1 Inspired charge on Day 1.",
+    unlockHint: "Reach Rank 5 with any Confidant",
+    effects: { confidantXpMult: 1.3, startBonds: 10, startRiginRank: 1, startInspired: 1 }
   },
   {
     id: "risk_aware",
     name: "Risk-Aware",
     icon: "🛡️",
-    desc: "Takaful waiting period starts at 4 days & 10% contribution discount.",
-    unlockHint: "Survive a medical crisis with Takaful cover"
+    desc: "Takaful activates in 3 days (not 7), 15% contribution discount, +RM250 starting savings, and -8% Life Risk from Day 1.",
+    unlockHint: "Survive a medical crisis with Takaful cover",
+    effects: { waitingDays: 3, takafulDiscount: 0.15, startSavings: 250, riskDelta: -8 }
   },
   {
     id: "second_chance",
     name: "Second Chance",
     icon: "🔥",
-    desc: "+RM400 starting savings & +10% freelance payout.",
-    unlockHint: "Experience the Balik Kampung ending once"
+    desc: "+RM600 starting savings, +15% freelance payout, +5 starting Skill, and your first missed-bill late fee is waived.",
+    unlockHint: "Experience the Balik Kampung ending once",
+    effects: { startSavings: 600, freelanceMult: 1.15, startSkill: 5, waiveFirstLateFee: true }
   }
 ];
+
+export function getTraitEffects(traitId) {
+  const found = STARTING_TRAITS.find(t => t.id === traitId);
+  return found?.effects || {};
+}
 
 export const LIFE_LESSONS = [
   {

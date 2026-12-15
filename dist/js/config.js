@@ -3,6 +3,36 @@
 // Sentral Mall Upgrades + RM0-Down Myvi Graduate Loan, Zero Em Dashes.
 
 export const SAVE_PREFIX = "adulting-life-v12-slot-";
+export const LEGACY_SAVE_PREFIX = "adulting-life-v03-slot-";
+
+export const DEBUG_PIN = "2026";
+export const MAX_CAREER_LEVEL = 4;
+
+const DEFAULT_DEBUG_CONSTANTS = Object.freeze({
+  dailyLivingCostBase: 42,
+  eventChanceMult: 1.0,
+  healthDecayMult: 1.0,
+  stressGainMult: 1.0,
+  investmentReturnMult: 1.0,
+  freelancePayMult: 1.0,
+  skillSessionMult: 1.0,
+  surplusCycleDays: 30
+});
+
+export const DEBUG_CONSTANTS = { ...DEFAULT_DEBUG_CONSTANTS };
+
+export function applyDebugOverride(key, value) {
+  if (!(key in DEFAULT_DEBUG_CONSTANTS)) return false;
+  const num = Number(value);
+  if (!Number.isFinite(num)) return false;
+  DEBUG_CONSTANTS[key] = num;
+  return true;
+}
+
+export function resetDebugConstants() {
+  Object.assign(DEBUG_CONSTANTS, DEFAULT_DEBUG_CONSTANTS);
+  return { ...DEBUG_CONSTANTS };
+}
 
 export const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
@@ -10,13 +40,44 @@ export const WEATHER_POOL = [
   { id: "sunny", icon: "☀️", label: "Sunny KL", tip: "Clear skies across the valley. Easy commute.", riskMod: 0 },
   { id: "monsoon", icon: "🌧️", label: "Monsoon Rain", tip: "Slick roads (+road risk). Mamak & home feel extra cozy (+Happy).", riskMod: 8 },
   { id: "haze", icon: "🌫️", label: "Afternoon Haze", tip: "Thick skies outside. Gym indoors beats outdoor walks today.", riskMod: 6 },
-  { id: "dengue_alert", icon: "🦟", label: "Dengue Alert", tip: "Health clinics flagged a local cluster. Keep Health up & stay covered.", riskMod: 12 }
+  { id: "dengue_alert", icon: "🦟", label: "Dengue Alert", tip: "Health clinics flagged a local cluster. Keep Health up & stay covered.", riskMod: 16 }
+];
+
+export const HIGH_TICKET_GIGS = [
+  {
+    id: "retainer_pitch",
+    icon: "📑",
+    title: "Monthly Retainer Pitch",
+    minSkillRank: 1,
+    hours: 5,
+    energy: 22,
+    minPay: 1500,
+    maxPay: 2600,
+    baseOdds: 0.48,
+    stress: 7,
+    desc: "High-stakes client retainer proposal (RM1,500 to RM2,600). Needs Skill Rank 1+ and steady nerves."
+  },
+  {
+    id: "enterprise_pitch",
+    icon: "🏢",
+    title: "Enterprise Sprint Pitch",
+    minSkillRank: 2,
+    hours: 6,
+    energy: 28,
+    minPay: 3200,
+    maxPay: 6200,
+    baseOdds: 0.36,
+    stress: 10,
+    desc: "Big KL corporate brief (RM3,200 to RM6,200). Needs Skill Rank 2+; Pro Workstation boosts close odds."
+  }
 ];
 
 export const ACTION_RULES = {
   shift: { daily: 1, reason: "Today's shift is already logged" },
   overtime: { daily: 1, reason: "Overtime already logged today" },
-  side: { daily: 1, reason: "One freelance gig per day keeps quality sharp" },
+  side: { daily: 1, reason: "One side gig per day on a day job" },
+  retainer_pitch: { cooldown: 4 },
+  enterprise_pitch: { cooldown: 6 },
   network: { cooldown: 7 },
   mamak_supper: { daily: 1 },
   mamak_hangout: { daily: 1 },
@@ -57,7 +118,7 @@ export const SOCIAL_DIALOGUE = {
 
 /**
  * Persona-Style Multi-Session Skill Tracks (Asia Perfect College).
- * 3 sessions -> Rank 1, 4 sessions -> Rank 2, 5 sessions -> Rank 3.
+ * 4 sessions -> Rank 1, 5 sessions -> Rank 2, 6 sessions -> Rank 3.
  */
 export const SKILL_TRACKS = [
   {
@@ -65,10 +126,10 @@ export const SKILL_TRACKS = [
     name: "Data & Systems",
     icon: "📊",
     summary: "Automate messy workflows, cut work stress, and unlock consulting gig rates.",
-    sessionCost: [70, 110, 150],
+    sessionCost: [80, 130, 180],
     sessionHours: 3,
-    sessionEnergy: 14,
-    sessionsPerRank: [3, 4, 5],
+    sessionEnergy: 15,
+    sessionsPerRank: [4, 5, 6],
     ranks: [
       {
         rank: 1,
@@ -95,10 +156,10 @@ export const SKILL_TRACKS = [
     name: "Creative Craft",
     icon: "🎨",
     summary: "Sharpen your portfolio, boost freelance hit-rates, and earn senior pay.",
-    sessionCost: [70, 105, 145],
+    sessionCost: [80, 125, 175],
     sessionHours: 3,
-    sessionEnergy: 14,
-    sessionsPerRank: [3, 4, 5],
+    sessionEnergy: 15,
+    sessionsPerRank: [4, 5, 6],
     ranks: [
       {
         rank: 1,
@@ -125,10 +186,10 @@ export const SKILL_TRACKS = [
     name: "Communication",
     icon: "🎤",
     summary: "Ace promotions, grow real allies, and negotiate down surprise invoices.",
-    sessionCost: [65, 100, 140],
+    sessionCost: [75, 120, 165],
     sessionHours: 3,
-    sessionEnergy: 13,
-    sessionsPerRank: [3, 4, 5],
+    sessionEnergy: 14,
+    sessionsPerRank: [4, 5, 6],
     ranks: [
       {
         rank: 1,
@@ -155,10 +216,10 @@ export const SKILL_TRACKS = [
     name: "Personal Finance",
     icon: "📘",
     summary: "Plug daily spending leaks, invest steadily, and unlock Takaful rebates.",
-    sessionCost: [60, 95, 130],
+    sessionCost: [70, 115, 155],
     sessionHours: 2,
-    sessionEnergy: 11,
-    sessionsPerRank: [3, 4, 5],
+    sessionEnergy: 12,
+    sessionsPerRank: [4, 5, 6],
     ranks: [
       {
         rank: 1,
@@ -213,8 +274,8 @@ export const UPGRADES = [
     name: "Pro Workstation Laptop",
     cost: 1900,
     monthlyCost: 0,
-    perk: "+25% Freelance & Project pay; cuts laptop crash odds",
-    desc: "Fast renders, cool fans, and higher odds of landing premium freelance clients."
+    perk: "+30% Freelance & Project pay; cuts laptop crash odds by 70%",
+    desc: "Fast renders, cool fans, and higher odds of landing premium freelance and enterprise clients."
   },
   {
     id: "motorbike",
@@ -244,8 +305,8 @@ export const UPGRADES = [
     name: "Studio Apartment Deposit",
     cost: 2400,
     monthlyCost: 650, // extra RM650/mo above the RM850 room
-    perk: "Daily -3 Stress & +4 Happy (Rent rises RM850 to RM1,500/mo)",
-    desc: "Your own quiet studio by the LRT. Peaceful evenings, bigger 15-day rent bill."
+    perk: "Daily -5 Stress & +5 Happy + better sleep recovery (Rent RM1,500/mo)",
+    desc: "Your own quiet studio by the LRT. Real breathing room every evening, bigger 15-day rent bill."
   }
 ];
 
@@ -257,6 +318,7 @@ export const CHARACTERS = [
     job: "Junior Designer",
     nextJob: "Senior Designer",
     leadJob: "Art Director",
+    careerLadder: ["Junior Designer", "Senior Designer", "Art Director", "Creative Director"],
     workplace: "Pizney Dixar Studio",
     salaried: true,
     monthlyNet: 2700,
@@ -288,6 +350,7 @@ export const CHARACTERS = [
     job: "Operations Executive",
     nextJob: "Senior Operations Exec",
     leadJob: "Operations Lead",
+    careerLadder: ["Operations Executive", "Senior Operations Exec", "Operations Lead", "Head of Operations"],
     workplace: "Meridian Logistics Sdn Bhd",
     salaried: true,
     monthlyNet: 3200,
@@ -320,6 +383,7 @@ export const CHARACTERS = [
     job: "Freelance Editor",
     nextJob: "Senior Freelance Producer",
     leadJob: "Independent Studio Owner",
+    careerLadder: ["Freelance Editor", "Senior Freelance Producer", "Boutique Studio Founder", "Creative Agency Principal"],
     workplace: "Rent-A-Desk Coworking",
     salaried: false,
     monthlyNet: 0,
@@ -353,6 +417,7 @@ export const CHARACTERS = [
     job: "Full-Time Delivery Rider",
     nextJob: "Fleet Lead Rider",
     leadJob: "Logistics Sub-Contractor",
+    careerLadder: ["Full-Time Delivery Rider", "Fleet Lead Rider", "Logistics Sub-Contractor", "Regional Fleet Partner"],
     workplace: "KL Central Dispatch Hub",
     salaried: false,
     monthlyNet: 0,
@@ -386,6 +451,7 @@ export const CHARACTERS = [
     job: "Contract Clinic Nurse",
     nextJob: "Senior Ward Nurse",
     leadJob: "Clinical Care Lead",
+    careerLadder: ["Contract Clinic Nurse", "Senior Ward Nurse", "Clinical Care Lead", "Nursing Operations Manager"],
     workplace: "Klinik Sentral Utama",
     salaried: true,
     monthlyNet: 3400,
@@ -414,9 +480,9 @@ export const CHARACTERS = [
 ];
 
 export const MODES = [
-  { id: "relaxed", name: "Relaxed", days: 90, reward: 1.15, cost: 0.9, event: 0.24, severity: 0.85, desc: "3 months · gentler bills" },
-  { id: "standard", name: "Standard", days: 90, reward: 1.0, cost: 1.0, event: 0.24, severity: 1.0, desc: "3 months · true KL balance" },
-  { id: "challenging", name: "Tight Budget", days: 90, reward: 0.92, cost: 1.1, event: 0.26, severity: 1.15, desc: "3 months · sharper shocks" }
+  { id: "relaxed", name: "Relaxed", days: 90, reward: 1.15, cost: 0.9, event: 0.30, severity: 0.85, desc: "3 months · gentler bills & higher pay" },
+  { id: "standard", name: "Standard", days: 90, reward: 1.0, cost: 1.0, event: 0.34, severity: 1.0, desc: "3 months · true KL balance" },
+  { id: "challenging", name: "Tight Budget", days: 90, reward: 0.92, cost: 1.12, event: 0.38, severity: 1.15, desc: "3 months · tighter margins & sharper shocks" }
 ];
 
 /**
